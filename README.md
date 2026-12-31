@@ -1,6 +1,6 @@
-# NetProbe 网络测试工具箱（v1.5）
+# NetProbe 网络测试工具箱（v1.6）
 
-面向 Windows 的**单文件桌面网络测试工具**（`NetProbe.exe`，约 15 MB，绿色免安装）。覆盖"从本机网卡 → 网关 → DNS → 外网 → 目标服务"的完整链路体检，以及 Ping / TCP Ping、网段批量扫描、端口测试、路由追踪（含三层环路识别）、环路 / 广播风暴监测、DNS 多服务器对比、HTTP/TLS 检测、本机端口、宽带测速、报告导出与测试记录。
+面向 Windows 的**单文件桌面网络测试工具**（`NetProbe.exe`，约 15 MB，绿色免安装）。覆盖"从本机网卡 → 网关 → DNS → 外网 → 目标服务"的完整链路体检，以及 Ping / TCP Ping、网段批量扫描、端口测试、路由追踪（含三层环路识别）、环路 / 广播风暴监测、DNS 多服务器对比、HTTP/TLS 检测、本机端口、宽带测速、**协议指纹探测、内网吞吐测试（内嵌引擎）、关键设备定时巡检、公网出口与 NAT 检测**、报告导出与测试记录。
 
 - 产品规划见 [`网络测试工具规划文档.md`](网络测试工具规划文档.md)
 - 可直接运行的程序：`build\bin\NetProbe.exe`
@@ -24,6 +24,10 @@
 | 网站 / TLS 检测 | HTTP(S) 请求 + 证书体检 | 状态码、协议、重定向次数、响应体大小；**耗时瀑布**（DNS / TCP / TLS / 首字节 / 总计）；证书链可信、域名匹配、有效期剩余天数、自签名、TLS 版本与套件、SAN 列表；自定义请求头 |
 | 本机端口 | 列出本机 TCP / UDP 端口占用与进程 | 显示进程名（非管理员同样可读）、状态、PID、远端地址；支持搜索与"仅显示监听端口"过滤 |
 | 宽带测速 | 多线程 HTTP 流测下载 / 上传 | 实时速率曲线、平均/峰值速率、传输量、空闲与满载延迟、延迟增量、缓冲膨胀评级（A–F）；支持自建内网 iperf/文件服务地址 |
+| 协议指纹探测（v1.6） | 对主机的一批 TCP/UDP 端口做协议握手，回答“端口后面是什么设备” | 覆盖 HTTP/HTTPS(TLS 证书) / ONVIF / RTSP / SSH / Telnet / FTP / SMTP / POP3 / IMAP / SMB / RDP / VNC / Redis / MySQL / MQTT / SIP / Modbus TCP / S7 / EtherNet/IP / BACnet(Who-Is) 等；按响应内容推断设备类型（海康 / 大华 / 宇视摄像机、路由器、iDRAC/iLO、打印机、NAS、PLC、Web 中间件），给出协议、设备类型、标题/版本、详情与置信度（高/中/低）；支持 `host:port` 精确探测、多主机多端口并发、实时进度、过滤（仅已识别 / 仅开放 / 仅 HTTP·ONVIF·RTSP）与导出报告 |
+| 内网吞吐（v1.6） | 内置吞吐引擎（服务端 + 客户端，**免安装 iperf3**） | 服务端一键在指定端口（默认 5201）监听并实时显示活动连接、客户端地址、当前上行/下行速率、累计收发与最近会话；客户端支持 上传 / 下载 / 双向、1–16 路并发流、1–120 秒时长，实时双线速率曲线 + 逐秒明细 + 汇总（上行/下行/综合平均，服务端收发核对）；两端均运行 NetProbe 即可对测（自研协议，**不与官方 iperf3 二进制互通**） |
+| 关键设备定时巡检（v1.6） | 网关 / 服务器 / 摄像头 / PLC 周期巡检，故障留痕 | 设备清单持久化到 `patrol.json`；每台可设名称、主机、端口（可选）、周期（1 分钟–每天）与启用开关；**填了端口 → 全部端口开放为正常**（服务级判断，适合禁 Ping 的摄像头/PLC），**未填端口 → ICMP Ping 通为正常**；NetProbe 运行期间自动按到期时间巡检（重启后按上次巡检时间续计），支持“立即巡检全部 / 单设备巡检 / 删除 / 清空记录”；最近 500 条记录可按异常/正常过滤与搜索，一键导出巡检报告 |
+| 公网出口与 NAT 检测（v1.6） | 一键排查“为什么内网服务外网访问不到” | ① 多来源公网 IP（ipip.net → ip.sb → ipinfo.io → ipify → 3322，带归属地/运营商与逐来源耗时）；② STUN 多服务器（小米/QQ/B站/Cloudflare/Google）判定 NAT 类型：无 NAT / 全锥 / 地址受限 / 端口受限 / 对称 / 未知（多服务器映射对比 + RFC3489 地址切换测试）；③ SSDP/UPnP 读取路由器 IGD 型号、WAN 地址与端口映射列表；④ 识别系统代理 / PAC / 环境变量代理与 TUN·VPN 虚拟网卡接管；⑤ 输出结论 + 分级诊断发现（多层 NAT / CGNAT、WAN 地址与公网不一致、对称 NAT、无端口映射、80/443 封锁提示等）+ 可执行排查建议，可导出报告 |
 | 测试记录 | 每次测试自动落库（最多 60 条） | 可回看摘要、重新导出 HTML / CSV、单条删除或清空 |
 | 报告导出 | 一键生成 HTML（或 CSV）报告 | 带样式单文件 HTML，含结论、关键指标、明细表、本机环境信息；保存对话框默认目录 `桌面\NetProbe报告` |
 
@@ -103,9 +107,15 @@
 3. **MTU 探测**：发送 DF 置位的 ICMP 回显（负载 = 测试 MTU − 28），先验证 576 字节基线（失败则再用 68 字节确认是否完全不回应 ICMP），再在 `[577, min(最大MTU, 本机网卡MTU)]` 内二分，每一步实时入表；随后（勾选“同时探测本机网关”且目标不是网关本身时）对默认网关做同样探测用于对照。判定：路径 MTU ≥ 1500 正常；1280–1499 偏小（常见于 PPPoE 1492、IPSec/VPN、VXLAN 等封装），给出 `MSS = MTU − 40` 钳制建议；< 1280 或目标不回 ICMP 为异常。经 TUN / 代理虚拟网卡（如 Mihomo）探测时，结果反映的是到代理出口 / TUN 的路径，本机网卡 MTU 可能显示 65535。
 4. **子网计算器**：纯前端位运算，输入即算；`/31`（RFC 3021 点对点）按 2 个可用地址、`/32` 按 1 个处理，其余前缀可用主机数 = 2^主机位 − 2；地址范围模式输出起止地址、地址数、**最小覆盖 CIDR** 以及覆盖网段的网络/广播/可用主机范围；不属于合法掩码（如 `255.0.255.0`）会明确报错。点击速查表任意前缀按 `10.10.10.1/p` 填入；“带入网段扫描”会把 CIDR（或同 /24 内的范围写法 `a.b.c.d-e`）追加到网段扫描输入框并跳转。
 
+### 工业 / 安防差异化功能说明（v1.6）
+
+1. **协议指纹探测**：左侧“协议指纹”页。目标主机每行一个（IP / 域名，或 `host:port` 只探指定端口）；端口支持逗号与范围（`8000-8010`），内置“工业/安防常用 / 摄像机·NVR / 工控·PLC·仪表 / 全量常用端口”四套模板。探测流程：TCP 建连 → 按端口走协议握手（TLS 先手 / HTTPS / RTSP OPTIONS / ONVIF 无鉴权 GetSystemDateAndTime / Modbus 读设备标识 / S7 订货号 / EtherNet/IP ListIdentity / MQTT CONNECT / Redis PING / MySQL 握手版本 / RDP X.224 / SIP OPTIONS / 通用 banner 与 HTTP 探测），UDP 47808 发送 BACnet Who-Is。结果只展示在线主机与解析异常；表格默认“开放端口优先”，可按“仅已识别设备 / 仅开放端口 / 仅 HTTP·ONVIF·RTSP”及关键字过滤，报告含全部明细。部分 PLC / 仪表对并发连接敏感，建议降低并发（默认 32）。
+2. **内网吞吐**：左侧“内网吞吐”页。A 机点“启动服务端”（默认端口 5201，首次需在 Windows 防火墙弹窗点“允许访问”），B 机客户端填 A 机 IP 与端口，选方向、并发流（默认 4）与时长（默认 10 秒）后“开始测试”。本机自测可先启动服务端再连 `127.0.0.1`。结果含实时双线曲线（蓝=上行 客户端→服务端，青=下行 服务端→客户端）、逐秒明细表、汇总统计与服务端收发字节核对。协议为 NetProbe 自研内嵌引擎：**不依赖、也不兼容官方 iperf3 二进制**，两端都需运行 NetProbe。
+3. **关键设备定时巡检**：左侧“定时巡检”页。填写 名称 / 主机 / 端口（可选）/ 周期 后“添加设备”；每台设备可用开关临时停用；“立即巡检全部”或单行“巡检”按钮立即执行一次。调度器每 15 秒检查到期任务，应用启动约 4 秒后也会自动巡检到期设备；结果与设备清单保存在数据目录 `patrol.json`（最多 500 条记录，记满自动滚动淘汰），记录含 时间 / 设备 / 主机 / 结果 / Ping / 延迟 / 端口开放状态 / 说明。**注意：巡检仅在 NetProbe 运行时执行**（可最小化，关闭程序即暂停；如需 7×24 需保持程序常驻或用任务计划程序常驻启动）。
+4. **公网出口与 NAT 检测**：左侧“出口 NAT”页。“开始检测”后约 5~12 秒依次完成 5 个步骤（进度逐步点亮）：① 本机默认出口网卡、网关、系统代理（注册表 ProxyEnable/ProxyServer/AutoConfigURL）与环境变量代理（HTTP_PROXY 等）、TUN/VPN 虚拟网卡；② 公网 IP 多来源回退查询；③ STUN 探测（4 台服务器：映射地址与 RTT 对比；多服务器映射不一致判对称 NAT；映射一致时对主服务器发 RFC3489 CHANGE-REQUEST 切换 IP+端口 / 仅端口测试区分全锥、地址受限、端口受限；本机出口 IP 与映射一致且端口不变判无 NAT）；④ SSDP M-SEARCH 发现 UPnP IGD → 抓取设备描述 → SOAP `GetExternalIPAddress` / `GetPortMappingNumberOfEntries` / `GetGenericPortMappingEntry` 读取 WAN 地址与端口映射；⑤ 诊断结论。诊断覆盖：代理/TUN 接管导致出口非真实宽带、HTTP 出口与 STUN 映射不一致、路由器 WAN 为私网或 100.64/10（多层 NAT / CGNAT）、UPnP WAN 与 STUN 不一致、对称 NAT、无 UPnP / 无端口映射（并说明手工端口转发不会出现在 UPnP 列表）、80/443 入站封锁提示，并给出对应排查建议。**注意**：经代理 / TUN 运行时结果反映代理出口；UPnP 需要路由器开启 UPnP 且未屏蔽 239.255.255.250:1900；家庭宽带 80/443 常被运营商封锁。
 ## 四、数据目录与便携模式
 
-- 默认数据目录：`%APPDATA%\NetProbe`（`history.json`）。
+- 默认数据目录：`%APPDATA%\NetProbe`（`history.json`、v1.6 新增定时巡检清单与记录 `patrol.json`）。
 - **便携模式**：在 `NetProbe.exe` 同目录新建空文件 `portable.flag`，数据改存到 `exe 同目录\data\`。
 - 可用环境变量 `NETPROBE_DATA_DIR` 指定数据目录（优先级最高）。
 - 导出的报告默认保存在 `桌面\NetProbe报告`，文件名带测试类型、目标与时间戳。
@@ -147,6 +157,10 @@ E:\aiworkspace\webnetwork
 │  ├─ sysinfo\    本机网络信息、本机端口（Toolhelp32 进程名）
 │  ├─ checkup\    一键体检编排
 │  ├─ speed\      多流下载/上传测速与缓冲膨胀评级
+│  ├─ fingerprint\ 协议指纹探测（TCP/UDP 协议握手、设备推断，v1.6）
+│  ├─ iperf\      内嵌吞吐引擎（服务端 + 客户端自研协议，v1.6）
+│  ├─ patrol\     关键设备定时巡检（patrol.json 持久化 + 定时调度，v1.6）
+│  ├─ natinfo\    公网出口与 NAT 检测（公网 IP / STUN / UPnP IGD / 代理检测，v1.6）
 │  ├─ report\     HTML / JSON / CSV / Markdown 报告渲染
 │  ├─ store\      测试记录（JSON 文件）
 │  └─ e2e\        端到端集成测试
@@ -154,7 +168,7 @@ E:\aiworkspace\webnetwork
 └─ build\         appicon.png、windows 资源、bin\NetProbe.exe
 ```
 
-Wails 绑定约定：前端通过 `window.go.main.App.<方法>` 调用后端（结构体字段为 camelCase JSON，v1.5 新增 `CheckAdapterGateways()` 返回逐网卡网关探测结果），后端通过 `runtime.EventsEmit` 推送实时事件（`ping:sample`、`sweep:host`、`port:result`、`trace:hop`、`loop:sample`、`loop:done`、`discover:device`、`discover:progress`、`discover:done`、`mtu:step`、`mtu:done`、`checkup:step`、`speed:tick` 等），前端按 `taskId` 过滤，`StopTask(taskId)` 可随时中止任务。
+Wails 绑定约定：前端通过 `window.go.main.App.<方法>` 调用后端（结构体字段为 camelCase JSON，v1.5 新增 `CheckAdapterGateways()` 返回逐网卡网关探测结果），后端通过 `runtime.EventsEmit` 推送实时事件（`ping:sample`、`sweep:host`、`port:result`、`trace:hop`、`loop:sample`、`loop:done`、`discover:device`、`discover:progress`、`discover:done`、`mtu:step`、`mtu:done`、`checkup:step`、`speed:tick`，以及 v1.6 新增 `fp:result`、`fp:progress`、`fp:done`、`iperf:tick`、`iperf:done`、`iperf:srv`、`patrol:update`、`nat:progress`、`nat:done` 等）；v1.6 新增绑定方法：`StartFingerprint`、`StartIperfClient`、`StartIperfServer`、`StopIperfServer`、`GetIperfServer`、`GetPatrolState`、`AddPatrolItem`、`UpdatePatrolItem`、`TogglePatrolItem`、`DeletePatrolItem`、`RunPatrolNow`、`RunPatrolItem`、`ClearPatrolRecords`、`StartNatCheck`，前端按 `taskId` 过滤，`StopTask(taskId)` 可随时中止任务。
 
 ## 六、已知限制
 
@@ -166,7 +180,10 @@ Wails 绑定约定：前端通过 `window.go.main.App.<方法>` 调用后端（�
 - MTU 探测依赖目标与沿途设备回应 ICMP：很多公网服务器 / 防火墙屏蔽 ICMP，此时会给出“无法判定 / 未回应”而非真实 MTU；经 TUN / VPN 虚拟网卡时“本机网卡 MTU”可能是虚拟网卡的大值（如 65535），路径 MTU 反映的是到代理出口的链路。Windows 的 ICMP 回显 RTT 精度为 1 ms，局域网内小于 1 ms 的应答显示为 `<1`。
 - 网段扫描的 IP 冲突检测为启发式迹象（二次 ARP 比对 + 系统 ARP 表核对），可能受 ARP 缓存刷新延迟、代理 ARP、负载均衡网关影响；ARP 表读取与 DF 探测仅支持 IPv4。
 - 多网卡总览只显示“已启用、非回环、有 IPv4 地址”的网卡；无 IPv4 的适配器（未连接的 Wi-Fi Direct、蓝牙 PAN 等）仍可在下方“网络适配器”表查看。部分虚拟网卡上报的链路速率不真实或为 0（显示“未知”）；网卡级 DNS 来自适配器配置，若为空表示该卡未单独配置（跟随全局）。网段扫描结果回填按“网段字符串完全一致”匹配，因此从卡片“扫描此网段”或手填相同 CIDR 都会回填；用地址范围写法（如 `192.168.1.1-254`）扫描的不会对应到网卡卡片，会出现在“其他扫描网段”。逐网卡网关检测基于 ICMP，网关禁 Ping 时显示“无应答”。
-- 不提供漏洞扫描、口令爆破、绕过认证等攻击性功能。
+- 协议指纹探测基于各协议标准握手与应答做**识别与推断**，不是漏洞扫描；设备类型来自 Server 头 / 证书 / 协议应答关键字的启发式判断（置信度已标注），设备改端口、改标题、经过网关端口映射或中间件代理时可能识别不准或显示为“未知”。BACnet 仅探测 47808 的 Who-Is/I-Am；S7 / Modbus 读取的是设备标识信息，不写入任何数据。
+- 内网吞吐使用 NetProbe 自研内嵌协议，**仅支持 NetProbe 与 NetProbe 对测**，不能与官方 iperf3 客户端/服务端互连；首次启动服务端时请在 Windows 防火墙弹窗选择“允许访问”，否则对端连接会被拦；服务端同一时刻只接受一个测试会话。
+- 关键设备定时巡检**只在 NetProbe 运行时执行**，关闭程序即停止（无 Windows 服务/后台守护）；周期最小 1 分钟，记录上限 500 条；未填端口时依赖 ICMP，禁 Ping 的设备会被判为异常，建议填写关键 TCP 端口改用服务级判断；域名设备每次巡检都会重新解析，DNS 异常也会记录为失败。
+- 公网出口与 NAT 检测依赖外部网络：公网 IP 查询来源与 STUN 服务器可能被代理/防火墙拦截而失败或超时；经代理 / TUN 运行时看到的是代理出口 IP，NAT 类型也只能反映代理出口的行为；部分路由器不响应 SSDP 或不支持 UPnP，导致读不到 WAN 地址与映射列表（手工端口转发不会出现在 UPnP 列表中）；RFC3489 切换测试需要 STUN 服务器支持 CHANGE-REQUEST，不支持时按“多服务器映射一致 + 未检出对称特征”给出受限型推断并已在说明中标注。
 
 ## 七、合规与安全声明
 

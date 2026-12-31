@@ -69,6 +69,22 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-6"/><circle cx="12" cy="16" r="1.5" fill="currentColor"/></svg>
         <span>宽带测速</span><i class="dot"></i>
       </div>
+      <div class="nav-item" data-page="fingerprint">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 1 9 9M12 7a5 5 0 0 1 5 5M3 12a9 9 0 0 0 9 9M7 12a5 5 0 0 0 5 5"/><path d="M12 12v6M15 12v3M9 12v4"/></svg>
+        <span>协议指纹</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="iperf">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4v16M8 4l-3 3M8 4l3 3"/><path d="M16 20V4M16 20l-3-3M16 20l3-3"/></svg>
+        <span>内网吞吐</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="patrol">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M9 15l2 2 4-4"/></svg>
+        <span>定时巡检</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="nat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>
+        <span>出口 NAT</span><i class="dot"></i>
+      </div>
       <div class="nav-item" data-page="history">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
         <span>测试记录</span><i class="dot"></i>
@@ -632,6 +648,209 @@
         </div>
       </section>
 
+      <!-- ============ 协议指纹探测 ============ -->
+      <section class="page" id="page-fingerprint">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>协议指纹探测</h3><div class="hint">对目标的一批 TCP/UDP 端口做协议握手，回答“端口后面是什么设备”：海康 / 大华 / 宇视摄像机（RTSP / ONVIF）、Modbus / S7 / EtherNet/IP / BACnet 工控设备、MQTT、Redis、MySQL、RDP、SMB 打印共享等</div></div>
+            <span class="tag info">仅限授权网络</span>
+          </div>
+          <div class="toolbar" style="align-items:flex-start">
+            <textarea id="fpHosts" class="grow" rows="3" placeholder="目标主机，每行一个：IP / 域名，或 host:port 只探测指定端口（例：192.168.1.10、192.168.1.20:554）"></textarea>
+          </div>
+          <div class="toolbar">
+            <input id="fpPorts" class="grow" type="text" placeholder="探测端口（逗号分隔，可写范围，如 80,443,8000-8010）">
+            <button class="btn ghost sm fp-preset" data-ports="80,443,554,502,1883,3389,22,8080,445,102,5060,44818,47808,9100,8000,8443,3306,5900,6379,8883,21,23,25">工业 / 安防常用</button>
+            <button class="btn ghost sm fp-preset" data-ports="80,443,554,8000,8080,8443,37777,34567,8001,8899,9000">摄像机 / NVR</button>
+            <button class="btn ghost sm fp-preset" data-ports="502,102,44818,47808,9100,20000,1883,8883,5060,80,443,8080">工控 / PLC / 仪表</button>
+            <button class="btn ghost sm fp-preset" data-ports="21,22,23,25,80,110,139,143,443,445,993,995,1433,1521,1883,2049,3306,3389,5060,5432,5900,6379,8000,8080,8443,8883,9100,9200,11211,27017,44818,47808">全量常用端口</button>
+          </div>
+          <div class="toolbar">
+            <label>单端口超时(ms) <input id="fpTimeout" type="number" value="1200" min="200" max="10000" step="100" style="width:78px"></label>
+            <label>并发 <input id="fpConc" type="number" value="32" min="1" max="128" style="width:64px"></label>
+            <button class="btn primary" id="fpStart">开始探测</button>
+            <button class="btn ghost" id="fpStop" disabled>停止</button>
+            <button class="btn ghost" id="fpExport" disabled>导出报告</button>
+          </div>
+          <div class="hint">ICMP 禁 Ping 的设备同样可探测（基于 TCP/UDP 握手 + 协议应答）。UDP 47808（BACnet）会发送标准 Who-Is 探测；部分 PLC / 仪表对并发连接敏感，建议适当降低并发。</div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div class="flex" style="gap:6px;flex-wrap:wrap" id="fpSummary"><span class="hint">尚未开始探测</span></div>
+            <div class="toolbar" style="margin:0">
+              <input id="fpSearch" type="text" placeholder="过滤：IP / 协议 / 设备 / 标题" style="width:200px">
+              <select id="fpFilter"><option value="all">全部结果</option><option value="identified">仅已识别设备</option><option value="open">仅开放端口</option><option value="api">仅 HTTP / ONVIF / RTSP</option></select>
+            </div>
+          </div>
+          <div class="toolbar"><div class="progress"><div id="fpBar"></div></div><span class="hint" id="fpProg">—</span></div>
+          <div class="table-wrap tall">
+            <table class="tbl" id="fpTable" style="min-width:1080px">
+              <thead><tr><th>主机</th><th>IP</th><th>端口</th><th>状态</th><th>协议</th><th>设备类型</th><th>标题 / 版本</th><th>详情</th><th>置信度</th><th>耗时</th></tr></thead>
+              <tbody><tr><td colspan="10" class="empty">填写目标主机后点击“开始探测”</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 内网吞吐 ============ -->
+      <section class="page" id="page-iperf">
+        <div class="grid2">
+          <div class="card">
+            <div class="card-head"><h3>服务端（接收 / 发送对端）</h3><span class="tag muted" id="ipSrvTag">未启动</span></div>
+            <div class="toolbar">
+              <label>监听端口 <input id="ipSrvPort" type="number" value="5201" min="1" max="65535" style="width:90px"></label>
+              <button class="btn primary" id="ipSrvStart">启动服务端</button>
+              <button class="btn ghost" id="ipSrvStop" disabled>停止</button>
+            </div>
+            <div class="hint">在需要作为“对端”的电脑（服务器 / 另一台工控机）上启动服务端，客户端再从另一端发起测试。本机自测时可先启动服务端，再用客户端连接 <span class="mono">127.0.0.1</span>。首次启动监听时 Windows 防火墙可能弹窗，请选择“允许访问”。</div>
+            <div class="stats mt12" id="ipSrvStats"><span class="hint">服务端未启动</span></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>客户端（发起测速）</h3><span class="tag muted" id="ipCliTag">空闲</span></div>
+            <div class="toolbar">
+              <label>服务器地址 <input id="ipHost" type="text" value="127.0.0.1" style="width:150px"></label>
+              <label>端口 <input id="ipPort" type="number" value="5201" min="1" max="65535" style="width:80px"></label>
+            </div>
+            <div class="toolbar">
+              <div class="seg" id="ipDir">
+                <button data-v="up">上传 ↑</button>
+                <button data-v="down">下载 ↓</button>
+                <button data-v="bidi" class="on">双向 ⇅</button>
+              </div>
+              <label>并发流 <input id="ipStreams" type="number" value="4" min="1" max="16" style="width:64px"></label>
+              <label>时长(秒) <input id="ipDuration" type="number" value="10" min="1" max="120" style="width:70px"></label>
+            </div>
+            <div class="toolbar">
+              <button class="btn primary" id="ipStart">开始测试</button>
+              <button class="btn ghost" id="ipStop" disabled>停止</button>
+              <button class="btn ghost" id="ipExport" disabled>导出报告</button>
+            </div>
+            <div class="hint">NetProbe 内嵌吞吐引擎（自研协议，免安装）：<b>两端都需要运行 NetProbe</b>，不与官方 iperf3 二进制互通。速率单位为 Mbps。</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>实时速率</h3><div class="mini-legend"><span><i style="background:#2563eb"></i>上行（客户端 → 服务端）</span><span><i style="background:#0ea5e9"></i>下行（服务端 → 客户端）</span></div></div>
+          <canvas id="ipChart" class="chart" data-h="210"></canvas>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="card-head"><h3>测试结果</h3></div>
+            <div class="stats" id="ipStats"><span class="hint">尚未测试</span></div>
+            <div id="ipError" class="alert mt12 hidden"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>逐秒明细</h3></div>
+            <div class="table-wrap" style="max-height:260px">
+              <table class="tbl" id="ipTable">
+                <thead><tr><th>秒</th><th>上行 Mbps</th><th>下行 Mbps</th><th>累计上行</th><th>累计下行</th></tr></thead>
+                <tbody><tr><td colspan="5" class="empty">等待测试数据</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 定时巡检 ============ -->
+      <section class="page" id="page-patrol">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>关键设备定时巡检</h3><div class="hint">把网关 / 服务器 / 摄像头 / PLC 加入巡检清单，NetProbe 运行期间每隔设定周期自动 Ping + 端口探测，正常与异常都留下记录</div></div>
+            <span class="tag muted" id="plRunTag">空闲</span>
+          </div>
+          <div class="toolbar">
+            <input id="plName" type="text" placeholder="设备名称，如 东门摄像头" style="width:170px">
+            <input id="plHost" type="text" placeholder="主机：IP 或域名，如 192.168.1.64" style="width:210px">
+            <input id="plPorts" type="text" placeholder="端口（可选）：554,8000 —— 填了以端口全开为正常" style="width:280px">
+            <label>周期
+              <select id="plInterval">
+                <option value="1">每 1 分钟（测试用）</option>
+                <option value="5">每 5 分钟</option>
+                <option value="15">每 15 分钟</option>
+                <option value="30" selected>每 30 分钟</option>
+                <option value="60">每小时</option>
+                <option value="360">每 6 小时</option>
+                <option value="1440">每天</option>
+              </select>
+            </label>
+            <button class="btn primary" id="plAdd">添加设备</button>
+          </div>
+          <div class="toolbar">
+            <button class="btn primary" id="plRunAll">立即巡检全部</button>
+            <button class="btn ghost" id="plExport" disabled>导出巡检报告</button>
+            <button class="btn danger sm" id="plClear">清空记录</button>
+            <span class="hint" id="plHint"></span>
+          </div>
+          <div class="hint">判定规则：<b>填了端口</b> → 所有端口都开放才算正常（服务级判断，适合禁 Ping 的摄像头 / PLC）；<b>未填端口</b> → ICMP Ping 通即正常。巡检仅在 NetProbe 运行时执行，重启后按上次巡检时间继续计时；记录最多保留 500 条，保存在数据目录的 <span class="mono">patrol.json</span>。</div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>巡检设备</h3><div class="flex" style="gap:6px;flex-wrap:wrap" id="plSummary"><span class="hint">加载中…</span></div></div>
+          <div class="table-wrap">
+            <table class="tbl" id="plItems">
+              <thead><tr><th>名称</th><th>主机</th><th>端口</th><th>周期</th><th>启用</th><th>最近巡检</th><th>结果</th><th>延迟</th><th>下次巡检</th><th>操作</th></tr></thead>
+              <tbody><tr><td colspan="10" class="empty">尚未添加设备</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>巡检记录</h3>
+            <div class="toolbar" style="margin:0">
+              <input id="plSearch" type="text" placeholder="过滤：设备 / 主机 / 说明" style="width:190px">
+              <select id="plFilter"><option value="all">全部记录</option><option value="bad">仅异常</option><option value="ok">仅正常</option></select>
+            </div>
+          </div>
+          <div class="table-wrap tall">
+            <table class="tbl" id="plRecords">
+              <thead><tr><th>时间</th><th>设备</th><th>主机</th><th>结果</th><th>Ping</th><th>延迟</th><th>端口</th><th>说明</th></tr></thead>
+              <tbody><tr><td colspan="8" class="empty">暂无巡检记录</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 公网出口与 NAT ============ -->
+      <section class="page" id="page-nat">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>公网出口与 NAT 检测</h3><div class="hint">一键排查“为什么内网服务外网访问不到”：查公网出口 IP、判 NAT 类型、看路由器 WAN 地址与端口映射、识别代理 / TUN 接管流量</div></div>
+            <div class="toolbar" style="margin:0">
+              <button class="btn primary" id="natRun">开始检测</button>
+              <button class="btn ghost" id="natExport" disabled>导出报告</button>
+            </div>
+          </div>
+          <div id="natSteps" class="steps"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>诊断结论</h3><div class="flex" style="gap:6px;flex-wrap:wrap" id="natSummary"></div></div>
+          <div id="natConclusion" class="alert info">点击右上角“开始检测”，约需 5~12 秒。</div>
+          <div id="natFindings" class="finding-list"></div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="card-head"><h3>出口与 NAT 详情</h3></div>
+            <div class="kv-grid" id="natKV"><div class="hint">尚无检测结果</div></div>
+            <h3 class="mt12" style="font-size:13px">公网 IP 查询来源</h3>
+            <div class="table-wrap" style="max-height:190px">
+              <table class="tbl" id="natSources" style="min-width:560px"><thead><tr><th>来源</th><th>结果</th><th>IP</th><th>耗时</th><th>说明</th></tr></thead><tbody><tr><td colspan="5" class="empty">—</td></tr></tbody></table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>STUN 服务器与 UPnP 端口映射</h3></div>
+            <div class="table-wrap" style="max-height:190px">
+              <table class="tbl" id="natStunTable" style="min-width:620px"><thead><tr><th>STUN 服务器</th><th>结果</th><th>映射地址</th><th>RTT</th><th>备注</th></tr></thead><tbody><tr><td colspan="5" class="empty">—</td></tr></tbody></table>
+            </div>
+            <div class="hint mt12" id="natUpnpInfo">UPnP：—</div>
+            <div class="table-wrap" style="max-height:190px">
+              <table class="tbl" id="natMapTable" style="min-width:540px"><thead><tr><th>协议</th><th>外部端口</th><th>内部目标</th><th>说明</th><th>状态</th><th>租期(s)</th></tr></thead><tbody><tr><td colspan="6" class="empty">—</td></tr></tbody></table>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>排查建议</h3></div>
+          <ul class="ul" id="natSugg"><li class="muted">检测后给出针对“外网访问不到内网服务”的具体步骤。</li></ul>
+        </div>
+      </section>
+
       <!-- ============ 测试记录 ============ -->
       <section class="page" id="page-history">
         <div class="card">
@@ -666,13 +885,14 @@
         <div class="card">
           <h3>功能路线</h3>
           <ul class="ul">
-            <li><b>v1.5（当前）</b>：新增<b>多网卡 / 多网段服务器视图</b>——① 概览页新增“多网卡 / 多网段总览”：按网卡卡片展示 地址/网段、网关、该网卡自己的 DNS、速率、类型、MAC 与驱动描述；② <b>逐网卡检测网关</b>：对每张已启用网卡的默认网关分别 ICMP 探测，显示可达 / 无应答与延迟；③ 每张网卡的网段汇总最近一次网段扫描的 <b>在线主机 / 冲突数量</b>，支持“扫描此网段”一键带入并开始扫描、展开该网段在线主机列表（IP / 延迟 / MAC / 厂商 / 主机名 / 冲突）；不属于本机网段的扫描结果在“其他扫描网段”单独列出；④ “网络适配器”表新增 类型 / 速率 / 该网卡 DNS 列。</li>
+            <li><b>v1.6（当前）</b>：工业 / 安防差异化能力——① <b>协议指纹探测</b>：对主机多端口做 TCP/UDP 协议握手，识别海康 / 大华 / 宇视摄像机（RTSP / ONVIF）、Modbus / S7 / EtherNet/IP / BACnet 工控设备、MQTT、Redis、MySQL、RDP、SMB 等，给出“端口后面是什么设备”与置信度；② <b>内网吞吐</b>：内置吞吐引擎（服务端 + 客户端，免安装 iperf3），支持上传 / 下载 / 双向、多并发流、实时速率曲线与逐秒明细，两端均运行 NetProbe 即可对测；③ <b>关键设备定时巡检</b>：网关 / 服务器 / 摄像头 / PLC 周期巡检（ICMP + 端口），异常与正常均留记录、可导出报告、重启后按上次时间续计；④ <b>公网出口与 NAT 检测</b>：多来源公网 IP、STUN 多服务器 NAT 类型判定、UPnP 网关 WAN 地址与端口映射读取、代理 / TUN 接管识别，并给出“外网访问不到内网服务”的诊断与排查建议。</li>
+            <li><b>v1.5</b>：新增<b>多网卡 / 多网段服务器视图</b>——① 概览页新增“多网卡 / 多网段总览”：按网卡卡片展示 地址/网段、网关、该网卡自己的 DNS、速率、类型、MAC 与驱动描述；② <b>逐网卡检测网关</b>：对每张已启用网卡的默认网关分别 ICMP 探测，显示可达 / 无应答与延迟；③ 每张网卡的网段汇总最近一次网段扫描的 <b>在线主机 / 冲突数量</b>，支持“扫描此网段”一键带入并开始扫描、展开该网段在线主机列表（IP / 延迟 / MAC / 厂商 / 主机名 / 冲突）；不属于本机网段的扫描结果在“其他扫描网段”单独列出；④ “网络适配器”表新增 类型 / 速率 / 该网卡 DNS 列。</li>
             <li><b>v1.4</b>：内网排障增强第一批——① <b>网段扫描集成 ARP / IP 冲突检测</b>：扫描结束后对在线主机二次 ARP 比对 MAC 变化、检查系统 ARP 表同一 IP 的多条 MAC 记录及不一致，网格橙色标记并在明细与报告新增“冲突 / 异常”列；② <b>设备发现</b>：被动监听 mDNS / SSDP(UPnP) / WS-Discovery(ONVIF) / LLMNR，可选主动发送标准查询（M-SEARCH、mDNS PTR、WS-Discovery Probe 及 NBNS/NetBIOS 广播查询获取 Windows 主机名），自动合并同 IP 设备并补全名称 / 型号 / MAC / 网卡厂商；③ <b>MTU 探测</b>：ICMP + DF 二分逼近路径 MTU，同时探测网关对照，给出封装开销与 MSS 钳制建议；④ <b>子网计算器</b>：CIDR / IP 掩码 / 地址范围即时计算，支持地址归属查询与一键带入网段扫描。</li>
             <li><b>v1.3</b>：新增<b>环路检测</b>——① <b>广播/组播风暴监测</b>：连续采样本机网卡 64 位收包计数器，按非单播 pps、非单播占比、丢包/错包判定 ok/warn/bad 并给出排查建议（免驱动）；② <b>路由追踪环路识别</b>：tracert 路径中同一路由器 IP 再次出现即标注环路区间、提前终止并写入报告。</li>
             <li><b>v1.2</b>：网段扫描支持<b>多网段一次填、一次扫</b>——新增<b>本机网段下拉多选</b>（列出本机全部已启用网卡网段，可连续勾选、全选/清空，勾选即写入输入框、取消即移除），输入框同时支持手动填写/追加任意网段（多行或逗号分隔，可混合 CIDR 与范围）与“填入全部本机网段”；IP 地址状态网格改为<b>按网段分块</b>，每块组头独立显示 状态 / 总计 / 已扫 / 在线 / 离线 / 在线率，全局状态条与进度条同步汇总；点击格子详情、在线主机明细、导出报告与测试记录均标注所属网段，报告新增“各网段统计”。</li>
             <li><b>v1.1</b>：网段扫描界面重构为经典局域网扫描器的<b>IP 地址状态网格</b>（顶部状态条 + 逐格实时上色 + 点击查看详情）。</li>
             <li><b>v1.0</b>：一键体检、本机信息、Ping / TCP Ping、网段批量 Ping（ICMP/ARP 双探测 + OUI 厂商识别）、端口测试、路由追踪、DNS 多服务器对比、HTTP/TLS 检测、本机端口占用、宽带测速（含缓冲膨胀）、报告导出、测试记录。</li>
-            <li><b>后续版本</b>：Wi-Fi 信道 / 信号分析、iperf3 内网吞吐对测、Modbus / RTSP / ONVIF 协议指纹探测、关键设备定时巡检、公网出口 NAT 类型检测、CLI 命令行模式、批量巡检报告与两次扫描 diff、抓包导出 pcap。</li>
+            <li><b>后续版本</b>：Wi-Fi 信道 / 信号分析、CLI 命令行模式、批量巡检报告与两次扫描 diff、抓包导出 pcap、设备指纹库扩展（更多摄像头 / PLC 型号）。</li>
           </ul>
         </div>
       </section>

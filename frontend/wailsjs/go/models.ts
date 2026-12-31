@@ -230,6 +230,31 @@ export namespace dnsx {
 
 }
 
+export namespace fingerprint {
+	
+	export class Request {
+	    taskId: string;
+	    hosts: string[];
+	    ports: number[];
+	    timeoutMs: number;
+	    concurrency: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Request(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.taskId = source["taskId"];
+	        this.hosts = source["hosts"];
+	        this.ports = source["ports"];
+	        this.timeoutMs = source["timeoutMs"];
+	        this.concurrency = source["concurrency"];
+	    }
+	}
+
+}
+
 export namespace httpcheck {
 	
 	export class HTTPRequest {
@@ -393,6 +418,69 @@ export namespace httpcheck {
 
 }
 
+export namespace iperf {
+	
+	export class ClientRequest {
+	    taskId: string;
+	    host: string;
+	    port: number;
+	    dir: string;
+	    streams: number;
+	    durationSec: number;
+	    timeoutMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClientRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.taskId = source["taskId"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.dir = source["dir"];
+	        this.streams = source["streams"];
+	        this.durationSec = source["durationSec"];
+	        this.timeoutMs = source["timeoutMs"];
+	    }
+	}
+	export class ServerSnapshot {
+	    running: boolean;
+	    port: number;
+	    activeConns: number;
+	    activeDir: string;
+	    activeClient: string;
+	    upMbps: number;
+	    downMbps: number;
+	    totalRx: number;
+	    totalTx: number;
+	    lastSession: string;
+	    since: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.running = source["running"];
+	        this.port = source["port"];
+	        this.activeConns = source["activeConns"];
+	        this.activeDir = source["activeDir"];
+	        this.activeClient = source["activeClient"];
+	        this.upMbps = source["upMbps"];
+	        this.downMbps = source["downMbps"];
+	        this.totalRx = source["totalRx"];
+	        this.totalTx = source["totalTx"];
+	        this.lastSession = source["lastSession"];
+	        this.since = source["since"];
+	        this.error = source["error"];
+	    }
+	}
+
+}
+
 export namespace main {
 	
 	export class VersionInfo {
@@ -412,6 +500,143 @@ export namespace main {
 	        this.isAdmin = source["isAdmin"];
 	        this.os = source["os"];
 	    }
+	}
+
+}
+
+export namespace patrol {
+	
+	export class Item {
+	    id: string;
+	    name: string;
+	    host: string;
+	    ports: number[];
+	    intervalMin: number;
+	    enabled: boolean;
+	    createdAt: string;
+	    lastRun?: string;
+	    lastOk?: boolean;
+	    lastRttMs?: number;
+	    lastError?: string;
+	    nextDue?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Item(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.host = source["host"];
+	        this.ports = source["ports"];
+	        this.intervalMin = source["intervalMin"];
+	        this.enabled = source["enabled"];
+	        this.createdAt = source["createdAt"];
+	        this.lastRun = source["lastRun"];
+	        this.lastOk = source["lastOk"];
+	        this.lastRttMs = source["lastRttMs"];
+	        this.lastError = source["lastError"];
+	        this.nextDue = source["nextDue"];
+	    }
+	}
+	export class PortResult {
+	    port: number;
+	    open: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new PortResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.port = source["port"];
+	        this.open = source["open"];
+	    }
+	}
+	export class Record {
+	    time: string;
+	    itemId: string;
+	    name: string;
+	    host: string;
+	    ok: boolean;
+	    pingOk: boolean;
+	    rttMs: number;
+	    ports: PortResult[];
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Record(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = source["time"];
+	        this.itemId = source["itemId"];
+	        this.name = source["name"];
+	        this.host = source["host"];
+	        this.ok = source["ok"];
+	        this.pingOk = source["pingOk"];
+	        this.rttMs = source["rttMs"];
+	        this.ports = this.convertValues(source["ports"], PortResult);
+	        this.error = source["error"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class State {
+	    items: Item[];
+	    records: Record[];
+	    running: boolean;
+	    dataFile: string;
+	    maxRecords: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new State(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.items = this.convertValues(source["items"], Item);
+	        this.records = this.convertValues(source["records"], Record);
+	        this.running = source["running"];
+	        this.dataFile = source["dataFile"];
+	        this.maxRecords = source["maxRecords"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

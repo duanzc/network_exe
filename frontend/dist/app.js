@@ -35,6 +35,10 @@
     gwProbes: {},
     gwRunning: false,
     nicOpen: {},
+    fingerprint: { taskId: null, running: false, results: [], summary: null, hosts: [], ports: [], startedAt: 0 },
+    iperf: { taskId: null, running: false, ticks: [], summary: null, dir: 'bidi', host: '', port: 5201, srv: null, startedAt: 0 },
+    patrol: { items: [], records: [], running: false, dataFile: '', loaded: false },
+    nat: { running: false, result: null },
   };
 
   /* ============================ 通用 UI ============================ */
@@ -49,7 +53,9 @@
 
   const PAGE_TITLES = {
     dashboard: '概览体检', ping: '连通测试', sweep: '网段扫描', discover: '设备发现', port: '端口测试', trace: '路由追踪', loop: '环路检测',
-    mtu: 'MTU 探测', subnet: '子网计算器', dns: 'DNS 诊断', http: '网站 / TLS 检测', ports: '本机端口', speed: '宽带测速', history: '测试记录', about: '关于',
+    mtu: 'MTU 探测', subnet: '子网计算器', dns: 'DNS 诊断', http: '网站 / TLS 检测', ports: '本机端口', speed: '宽带测速',
+    fingerprint: '协议指纹探测', iperf: '内网吞吐（内嵌 iperf 引擎）', patrol: '关键设备定时巡检', nat: '公网出口与 NAT 检测',
+    history: '测试记录', about: '关于',
   };
   let currentPage = 'dashboard';
   function showPage(name) {
@@ -71,6 +77,9 @@
     if (name === 'loop') loopRenderAdapters();
     if (name === 'discover') dvRenderAdapters();
     if (name === 'subnet') snInit();
+    if (name === 'fingerprint') fpOnShow();
+    if (name === 'iperf') requestAnimationFrame(() => ipDrawChart());
+    if (name === 'patrol') ptOnShow();
   }
 
   function lvlTag(l) { return ({ pass: 'ok', ok: 'ok', warn: 'warn', fail: 'bad', bad: 'bad', info: 'info' })[l] || 'muted'; }
@@ -1968,6 +1977,694 @@
   }
   function stopSpeed() { if (state.speed.taskId) App().StopTask(state.speed.taskId); }
 
+  /* ============================ v1.6：协议指纹 / 内网吞吐 / 定时巡检 / 出口 NAT ============================ */
+
+  /* ---------- 通用小工具 ---------- */
+  function msText(v) { const n = Number(v) || 0; return n >= 100 ? n.toFixed(0) : n.toFixed(1); }
+
+  /* ============================ 1. 协议指纹探测 ============================ */
+  const FP_PORTS_DEFAULT = '80,443,554,502,1883,3389,22,8080,445,102,5060,44818,47808,9100,8000,8443,3306,5900,6379,8883,21,23,25';
+  let fpRenderPending = false;
+
+  function fpSetRunning(run) {
+    state.fingerprint.running = run;
+    $('#fpStart').disabled = run;
+    $('#fpStop').disabled = !run;
+  }
+  function fpConfTag(c) {
+    if (c === 'high') return '<span class="tag ok">高</span>';
+    if (c === 'medium') return '<span class="tag info">中</span>';
+    if (c === 'low') return '<span class="tag muted">低</span>';
+    return '<span class="tag muted">—</span>';
+  }
+  function fpScheduleRender() {
+    if (fpRenderPending) return;
+    fpRenderPending = true;
+    requestAnimationFrame(() => { fpRenderPending = false; fpRenderTable(); });
+  }
+  function fpFiltered() {
+    const F = state.fingerprint;
+    const q = ($('#fpSearch') ? $('#fpSearch').value : '').trim().toLowerCase();
+    const mode = $('#fpFilter') ? $('#fpFilter').value : 'all';
+    return (F.results || []).filter((r) => {
+      if (mode === 'identified' && !(r.open && r.protocol && r.protocol !== '未知')) return false;
+      if (mode === 'open' && !r.open) return false;
+      if (mode === 'api' && !/http|onvif|rtsp|tls/i.test(r.protocol || '')) return false;
+      if (q) {
+        const hay = [r.host, r.ip, r.port, r.protocol, r.device, r.title, r.detail].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => (Number(!!b.open) - Number(!!a.open)) || (String(a.ip || a.host).localeCompare(String(b.ip || b.host))) || (a.port - b.port));
+  }
+  function fpRowHtml(r) {
+    const stateTd = r.open ? '<span class="tag ok">开放</span>' : (r.error ? '<span class="tag bad">异常</span>' : '<span class="tag muted">关闭</span>');
+    const protoTd = r.open ? `<span class="tag ${r.protocol && r.protocol !== '未知' ? 'info' : 'muted'}">${esc(r.protocol || '未知')}</span>` : '<span class="muted">—</span>';
+    const detail = r.detail || r.error || '—';
+    return `<tr>
+      <td class="mono nowrap">${esc(r.host)}</td>
+      <td class="mono nowrap">${esc(r.ip || '—')}</td>
+      <td class="mono">${r.port}</td>
+      <td>${stateTd}</td>
+      <td>${protoTd}</td>
+      <td class="wrap">${esc(r.device || '—')}</td>
+      <td class="wrap">${esc(r.title || '—')}</td>
+      <td class="wrap small muted" title="${esc(detail)}">${esc(detail)}</td>
+      <td>${r.open ? fpConfTag(r.confidence) : ''}</td>
+      <td class="mono small nowrap">${r.open ? Math.round(r.elapsedMs || 0) + ' ms' : ''}</td>
+    </tr>`;
+  }
+  function fpRenderTable() {
+    const tbody = $('#fpTable tbody');
+    const F = state.fingerprint;
+    const all = F.results || [];
+    if (!all.length) {
+      tbody.innerHTML = `<tr><td colspan="10" class="empty">${F.running ? '正在探测…' : '填写目标主机后点击“开始探测”'}</td></tr>`;
+      return;
+    }
+    const rows = fpFiltered().slice(0, 1500);
+    tbody.innerHTML = rows.map(fpRowHtml).join('') || '<tr><td colspan="10" class="empty">没有符合过滤条件的结果（只显示在线 / 应答主机与解析异常）</td></tr>';
+  }
+  function fpRenderSummary(sum) {
+    $('#fpSummary').innerHTML = `<span class="chip">主机 <b>${sum.hosts || 0}</b></span><span class="chip">已探测 <b>${sum.probed || 0}</b> / ${sum.total || 0}</span><span class="chip">开放端口 <b>${sum.open || 0}</b></span><span class="chip">已识别设备 <b>${sum.identified || 0}</b></span>` + (sum.durationMs ? `<span class="chip">耗时 <b>${(sum.durationMs / 1000).toFixed(1)} s</b></span>` : '');
+  }
+  function fpOnShow() {
+    if (!$('#fpPorts').value) $('#fpPorts').value = FP_PORTS_DEFAULT;
+    fpRenderTable();
+  }
+  async function fpStart() {
+    const F = state.fingerprint;
+    if (F.running) return;
+    const hosts = $('#fpHosts').value.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean);
+    if (!hosts.length) { toast('请输入至少一个目标主机（每行一个 IP 或域名）'); return; }
+    let ports = [];
+    try { ports = await App().ParsePorts($('#fpPorts').value.trim() || FP_PORTS_DEFAULT); } catch (e) { ports = []; }
+    if (!ports || !ports.length) { toast('探测端口格式不正确，示例：80,443,554,8000-8010'); return; }
+    const req = {
+      taskId: newId('fp'), hosts, ports,
+      timeoutMs: Math.max(200, toNum($('#fpTimeout').value, 1200)),
+      concurrency: Math.min(128, Math.max(1, toNum($('#fpConc').value, 32))),
+    };
+    F.taskId = req.taskId; F.results = []; F.summary = null; F.hosts = hosts; F.ports = ports; F.startedAt = Date.now();
+    $('#fpExport').disabled = true;
+    $('#fpBar').style.width = '0%';
+    $('#fpProg').textContent = `0 / ${hosts.length * ports.length}`;
+    fpRenderSummary({ hosts: hosts.length, probed: 0, total: hosts.length * ports.length, open: 0, identified: 0 });
+    fpRenderTable();
+    fpSetRunning(true);
+    try { await App().StartFingerprint(req); } catch (e) { fpSetRunning(false); toast('启动失败：' + (e.message || e)); }
+  }
+  function fpStop() { if (state.fingerprint.taskId) App().StopTask(state.fingerprint.taskId); }
+  function buildFpReport(F) {
+    const S = F.summary || {};
+    const results = S.results || F.results || [];
+    return {
+      title: '协议指纹探测报告', kind: '协议指纹', target: (S.hosts || F.hosts || []).join(', '),
+      startedAt: '', durationMs: S.durationMs || 0,
+      conclusion: S.error ? ('探测失败：' + S.error) : `共探测 ${S.total || 0} 个 主机×端口 组合，开放 ${S.open || 0} 个，识别协议/设备 ${S.identified || 0} 个（耗时 ${((S.durationMs || 0) / 1000).toFixed(1)} 秒）${S.stopped ? '，已手动停止' : ''}`,
+      overall: S.error ? 'fail' : ((S.open || 0) > 0 ? 'pass' : 'warn'),
+      summary: [
+        { key: '目标主机', value: (S.hosts || F.hosts || []).join(', ') },
+        { key: '探测端口', value: (S.ports || F.ports || []).join(', ') },
+        { key: '组合总数', value: String(S.total || 0) },
+        { key: '已探测', value: String(S.probed || 0) },
+        { key: '开放端口', value: String(S.open || 0) },
+        { key: '已识别设备', value: String(S.identified || 0) },
+        { key: '耗时', value: ((S.durationMs || 0) / 1000).toFixed(1) + ' 秒' },
+      ],
+      sections: [{
+        title: '在线与异常主机明细',
+        columns: ['主机', 'IP', '端口', '状态', '协议', '设备类型', '标题/版本', '详情', '置信度', '耗时(ms)'],
+        rows: results.map((r) => [r.host, r.ip || '', String(r.port), r.open ? '开放' : (r.error ? '异常' : '关闭'), r.protocol || '', r.device || '', r.title || '', r.detail || r.error || '', r.confidence || '', r.open ? String(Math.round(r.elapsedMs || 0)) : '']),
+      }],
+    };
+  }
+
+  /* ============================ 2. 内网吞吐（内嵌吞吐引擎） ============================ */
+  const IP_DIR_NAME = { up: '上传（客户端 → 服务端）', down: '下载（服务端 → 客户端）', bidi: '双向' };
+  function ipCliSetRunning(run) {
+    state.iperf.running = run;
+    $('#ipStart').disabled = run;
+    $('#ipStop').disabled = !run;
+    if (run) { $('#ipCliTag').textContent = '测试中…'; $('#ipCliTag').className = 'tag info'; }
+    else if (!$('#ipCliTag').classList.contains('bad')) { $('#ipCliTag').textContent = state.iperf.summary ? '已完成' : '空闲'; $('#ipCliTag').className = 'tag ' + (state.iperf.summary ? 'ok' : 'muted'); }
+  }
+  function ipSrvRender(snap) {
+    state.iperf.srv = snap || null;
+    const s = snap || {};
+    const run = !!s.running;
+    $('#ipSrvTag').textContent = run ? ('运行中 :' + s.port) : '未启动';
+    $('#ipSrvTag').className = 'tag ' + (run ? 'ok' : 'muted');
+    $('#ipSrvStart').disabled = run;
+    $('#ipSrvStop').disabled = !run;
+    $('#ipSrvPort').disabled = run;
+    if (!run) { $('#ipSrvStats').innerHTML = '<span class="hint">服务端未启动</span>'; return; }
+    const items = [
+      ['监听端口', String(s.port), ''],
+      ['活动连接', String(s.activeConns || 0), ''],
+      ['客户端', s.activeClient || '—', ''],
+      ['当前上行', (s.upMbps || 0).toFixed(1) + ' Mbps', (s.upMbps || 0) > 0 ? 'ok' : ''],
+      ['当前下行', (s.downMbps || 0).toFixed(1) + ' Mbps', (s.downMbps || 0) > 0 ? 'ok' : ''],
+      ['累计接收', fmtBytes(s.totalRx || 0), ''],
+      ['累计发送', fmtBytes(s.totalTx || 0), ''],
+      ['最近会话', s.lastSession || '—', ''],
+      ['启动时间', s.since || '—', ''],
+    ];
+    $('#ipSrvStats').innerHTML = items.map(([k, v, c]) => `<div class="stat"><div class="k">${k}</div><div class="v ${c || ''}">${esc(v)}</div></div>`).join('') + (s.error ? `<div class="alert mt8" style="width:100%">${esc(s.error)}</div>` : '');
+  }
+  function ipDrawChart() {
+    const canvas = $('#ipChart');
+    if (!canvas) return;
+    const cssH = parseInt(canvas.dataset.h || '210', 10);
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth || 600;
+    const h = cssH;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.height = h + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const pad = { l: 56, r: 16, t: 20, b: 24 };
+    const iw = w - pad.l - pad.r;
+    const ih = h - pad.t - pad.b;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(pad.l, pad.t, iw, ih);
+    const pts = state.iperf.ticks || [];
+    let maxV = 0;
+    pts.forEach((p) => { maxV = Math.max(maxV, p.up || 0, p.down || 0); });
+    maxV = niceMax(maxV);
+    ctx.font = '11px Consolas, monospace';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i <= 4; i++) {
+      const y = pad.t + (ih * i) / 4;
+      ctx.strokeStyle = i === 4 ? '#cbd5e1' : '#e2e8f0';
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + iw, y); ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'right';
+      ctx.fillText(axisText(maxV * (4 - i) / 4), pad.l - 6, y);
+    }
+    if (!pts.length) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'center';
+      ctx.font = '12.5px "Microsoft YaHei"';
+      ctx.fillText(state.iperf.running ? '测速中，等待第 1 秒数据…' : '等待测试数据…', pad.l + iw / 2, pad.t + ih / 2);
+      return;
+    }
+    const n = pts.length;
+    const xOf = (i) => pad.l + (n === 1 ? iw / 2 : (iw * i) / (n - 1));
+    const yOf = (v) => pad.t + ih - (Math.min(v || 0, maxV) / maxV) * ih;
+    const series = [{ key: 'up', color: '#2563eb' }, { key: 'down', color: '#0ea5e9' }];
+    for (const s of series) {
+      ctx.beginPath();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = s.color;
+      ctx.lineJoin = 'round';
+      pts.forEach((p, i) => { const x = xOf(i), y = yOf(p[s.key] || 0); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.stroke();
+      const last = pts[n - 1];
+      ctx.fillStyle = s.color;
+      ctx.beginPath(); ctx.arc(xOf(n - 1), yOf(last[s.key] || 0), 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.font = '11px Consolas, monospace';
+    ctx.fillStyle = '#94a3b8';
+    ctx.textAlign = 'left';
+    ctx.fillText('1 s', pad.l, pad.t + ih + 12);
+    ctx.textAlign = 'right';
+    ctx.fillText(n + ' s', pad.l + iw, pad.t + ih + 12);
+    const last = pts[n - 1];
+    ctx.font = '600 11.5px Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillText('↓ 下行 ' + (last.down || 0).toFixed(1) + ' Mbps', pad.l + 6, 10);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#2563eb';
+    ctx.fillText('↑ 上行 ' + (last.up || 0).toFixed(1) + ' Mbps', pad.l + iw - 6, 10);
+  }
+  function ipRenderResult(r) {
+    const el = $('#ipError');
+    if (r.error) { el.className = 'alert mt12'; el.textContent = r.error; el.classList.remove('hidden'); }
+    else el.classList.add('hidden');
+    const items = [
+      ['方向', IP_DIR_NAME[r.dir] || r.dir || '—', ''],
+      ['服务器', `${r.host || ''}:${r.port || ''}`, ''],
+      ['并发流', String(r.streams || 0) + ' 路', ''],
+      ['持续时长', ((r.durationMs || 0) / 1000).toFixed(1) + ' 秒', ''],
+      ['上行平均', (r.upMbps || 0).toFixed(1) + ' Mbps', (r.dir === 'up' || r.dir === 'bidi') ? 'ok' : ''],
+      ['下行平均', (r.downMbps || 0).toFixed(1) + ' Mbps', (r.dir === 'down' || r.dir === 'bidi') ? 'ok' : ''],
+      ['综合平均', (r.avgMbps || 0).toFixed(1) + ' Mbps', ''],
+      ['客户端发送', fmtBytes(r.bytesUp || 0), ''],
+      ['客户端接收', fmtBytes(r.bytesDown || 0), ''],
+    ];
+    if (r.serverRx) items.push(['服务端核对(收)', fmtBytes(r.serverRx), '']);
+    if (r.serverTx) items.push(['服务端核对(发)', fmtBytes(r.serverTx), '']);
+    if (r.stopped) items.push(['状态', '手动停止', 'warn']);
+    $('#ipStats').innerHTML = items.map(([k, v, c]) => `<div class="stat"><div class="k">${k}</div><div class="v ${c || ''}">${esc(v)}</div></div>`).join('');
+  }
+  async function ipStart() {
+    const I = state.iperf;
+    if (I.running) return;
+    const host = $('#ipHost').value.trim();
+    if (!host) { toast('请输入服务器地址（已启动 NetProbe 服务端的电脑 IP）'); return; }
+    const port = Math.min(65535, Math.max(1, toNum($('#ipPort').value, 5201)));
+    const onBtn = $$('#ipDir button').find((b) => b.classList.contains('on'));
+    const dir = onBtn ? onBtn.dataset.v : 'bidi';
+    const req = {
+      taskId: newId('ip'), host, port, dir,
+      streams: Math.min(16, Math.max(1, toNum($('#ipStreams').value, 4))),
+      durationSec: Math.min(120, Math.max(1, toNum($('#ipDuration').value, 10))),
+      timeoutMs: 4000,
+    };
+    I.taskId = req.taskId; I.ticks = []; I.summary = null; I.dir = dir; I.host = host; I.port = port; I.startedAt = Date.now();
+    $('#ipStats').innerHTML = '<span class="hint">测试中…</span>';
+    $('#ipError').classList.add('hidden');
+    $('#ipTable tbody').innerHTML = '<tr><td colspan="5" class="empty">测试中…</td></tr>';
+    $('#ipExport').disabled = true;
+    $('#ipCliTag').className = 'tag info';
+    ipCliSetRunning(true);
+    ipDrawChart();
+    try { await App().StartIperfClient(req); } catch (e) { ipCliSetRunning(false); toast('启动失败：' + (e.message || e)); }
+  }
+  function ipStop() { if (state.iperf.taskId) App().StopTask(state.iperf.taskId); }
+  function buildIperfReport(r, ticks) {
+    return {
+      title: '内网吞吐测试报告（NetProbe 内嵌吞吐引擎）', kind: '内网吞吐', target: `${r.host}:${r.port}`,
+      startedAt: '', durationMs: r.durationMs || 0,
+      conclusion: r.error ? ('测试失败：' + r.error) : `${IP_DIR_NAME[r.dir] || r.dir}：上行 ${(r.upMbps || 0).toFixed(1)} Mbps，下行 ${(r.downMbps || 0).toFixed(1)} Mbps，综合平均 ${(r.avgMbps || 0).toFixed(1)} Mbps（${r.streams} 路并发，${((r.durationMs || 0) / 1000).toFixed(1)} 秒）${r.stopped ? '，手动停止' : ''}`,
+      overall: r.error ? 'fail' : 'pass',
+      summary: [
+        { key: '服务器', value: `${r.host}:${r.port}` }, { key: '方向', value: IP_DIR_NAME[r.dir] || r.dir || '' },
+        { key: '并发流', value: String(r.streams || 0) }, { key: '持续时长', value: ((r.durationMs || 0) / 1000).toFixed(1) + ' 秒' },
+        { key: '上行平均', value: (r.upMbps || 0).toFixed(2) + ' Mbps' }, { key: '下行平均', value: (r.downMbps || 0).toFixed(2) + ' Mbps' },
+        { key: '综合平均', value: (r.avgMbps || 0).toFixed(2) + ' Mbps' }, { key: '客户端发送', value: fmtBytes(r.bytesUp || 0) },
+        { key: '客户端接收', value: fmtBytes(r.bytesDown || 0) }, { key: '服务端核对(收)', value: fmtBytes(r.serverRx || 0) },
+        { key: '服务端核对(发)', value: fmtBytes(r.serverTx || 0) }, { key: '协议', value: 'NetProbe 内嵌吞吐引擎（不与官方 iperf3 互通）' },
+      ],
+      sections: [{
+        title: '逐秒速率明细', columns: ['秒', '上行(Mbps)', '下行(Mbps)', '累计上行', '累计下行'],
+        rows: (ticks || []).map((t) => [String(t.second), (t.up || 0).toFixed(2), (t.down || 0).toFixed(2), fmtBytes(t.bytesUp || 0), fmtBytes(t.bytesDown || 0)]),
+      }],
+    };
+  }
+
+  /* ============================ 3. 关键设备定时巡检 ============================ */
+  function ptIntervalText(m) {
+    const map = { 1: '每 1 分钟', 5: '每 5 分钟', 15: '每 15 分钟', 30: '每 30 分钟', 60: '每小时', 360: '每 6 小时', 1440: '每天' };
+    return map[m] || ('每 ' + m + ' 分钟');
+  }
+  function ptDueText(s) {
+    if (!s) return '—';
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const ymd = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    return s.startsWith(ymd) ? ('今天 ' + s.slice(11)) : s;
+  }
+  function ptOkTag(ok) {
+    if (ok === null || ok === undefined) return '<span class="tag muted">未巡检</span>';
+    return ok ? '<span class="tag ok">正常</span>' : '<span class="tag bad">异常</span>';
+  }
+  function ptApplyState(st) {
+    if (!st) return;
+    const P = state.patrol;
+    P.items = st.items || [];
+    P.records = st.records || [];
+    P.running = !!st.running;
+    P.dataFile = st.dataFile || '';
+    ptRender();
+  }
+  function ptRender() {
+    const P = state.patrol;
+    const items = P.items || [];
+    const recs = P.records || [];
+    const enabled = items.filter((x) => x.enabled).length;
+    const failed = items.filter((x) => x.lastOk === false).length;
+    const never = items.filter((x) => x.lastOk === null || x.lastOk === undefined).length;
+    $('#plSummary').innerHTML = `<span class="chip">设备 <b>${items.length}</b></span><span class="chip">启用 <b>${enabled}</b></span><span class="chip">上次异常 <b style="color:${failed ? '#dc2626' : 'inherit'}">${failed}</b></span><span class="chip">未巡检 <b>${never}</b></span><span class="chip">记录 <b>${recs.length}</b> 条</span>`;
+    $('#plRunTag').textContent = P.running ? '巡检中…' : '空闲';
+    $('#plRunTag').className = 'tag ' + (P.running ? 'info' : 'muted');
+    $('#plExport').disabled = !(items.length || recs.length);
+    $('#plHint').textContent = P.dataFile ? ('数据文件：' + P.dataFile) : '';
+
+    const tb = $('#plItems tbody');
+    if (!items.length) {
+      tb.innerHTML = '<tr><td colspan="10" class="empty">尚未添加设备：填写名称 / 主机（可选端口）后点击“添加设备”</td></tr>';
+    } else {
+      tb.innerHTML = items.map((it) => `<tr>
+        <td>${esc(it.name || '—')}</td>
+        <td class="mono">${esc(it.host || '')}</td>
+        <td class="mono small">${(it.ports || []).length ? esc((it.ports || []).join(', ')) : '<span class="muted">仅 Ping</span>'}</td>
+        <td class="nowrap">${esc(ptIntervalText(it.intervalMin))}</td>
+        <td><label class="pt-switch"><input type="checkbox" data-act="toggle" data-id="${esc(it.id)}" ${it.enabled ? 'checked' : ''}><span></span></label></td>
+        <td class="mono small nowrap">${esc(it.lastRun || '—')}</td>
+        <td>${ptOkTag(it.lastOk)}</td>
+        <td class="mono small nowrap">${it.lastRttMs ? it.lastRttMs.toFixed(1) + ' ms' : '—'}</td>
+        <td class="small muted nowrap">${esc(ptDueText(it.nextDue))}</td>
+        <td class="nowrap"><button class="btn ghost sm" data-act="run" data-id="${esc(it.id)}">巡检</button> <button class="btn danger sm" data-act="del" data-id="${esc(it.id)}">删除</button></td>
+      </tr>`).join('');
+    }
+
+    const q = ($('#plSearch') ? $('#plSearch').value : '').trim().toLowerCase();
+    const filter = $('#plFilter') ? $('#plFilter').value : 'all';
+    const filtered = recs.slice().reverse().filter((r) => {
+      if (filter === 'bad' && r.ok) return false;
+      if (filter === 'ok' && !r.ok) return false;
+      if (q) {
+        const hay = [r.name, r.host, r.error, r.time].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const rb = $('#plRecords tbody');
+    if (!filtered.length) {
+      rb.innerHTML = `<tr><td colspan="8" class="empty">${recs.length ? '没有符合过滤条件的记录' : '暂无巡检记录：添加设备后将按周期自动巡检，也可点击“立即巡检全部”'}</td></tr>`;
+    } else {
+      rb.innerHTML = filtered.slice(0, 600).map((r) => {
+        const ports = (r.ports || []).map((p) => `${p.port}:${p.open ? '开' : '关'}`).join(' ') || '—';
+        return `<tr>
+          <td class="mono nowrap small">${esc(r.time)}</td>
+          <td>${esc(r.name)}</td>
+          <td class="mono">${esc(r.host)}</td>
+          <td>${r.ok ? '<span class="tag ok">正常</span>' : '<span class="tag bad">异常</span>'}</td>
+          <td>${r.pingOk ? '<span class="tag ok">通</span>' : '<span class="tag muted">无应答</span>'}</td>
+          <td class="mono small nowrap">${r.rttMs ? r.rttMs.toFixed(1) + ' ms' : '—'}</td>
+          <td class="mono small">${esc(ports)}</td>
+          <td class="wrap small">${esc(r.error || '—')}</td>
+        </tr>`;
+      }).join('');
+    }
+  }
+  async function ptOnShow() {
+    try { const st = await App().GetPatrolState(); ptApplyState(st); } catch (e) { console.warn('GetPatrolState failed', e); }
+  }
+  async function ptAdd() {
+    const name = $('#plName').value.trim();
+    const host = $('#plHost').value.trim();
+    if (!host) { toast('请填写设备主机（IP 或域名）'); $('#plHost').focus(); return; }
+    const spec = $('#plPorts').value.trim();
+    let ports = [];
+    if (spec) {
+      try { ports = await App().ParsePorts(spec); } catch (e) { ports = []; }
+      if (!ports || !ports.length) { toast('端口格式不正确，示例：554,8000 或 8000-8010'); return; }
+    }
+    const item = {
+      id: '', name: name || host, host, ports,
+      intervalMin: toNum($('#plInterval').value, 30), enabled: true, createdAt: '', lastRun: '', lastOk: null,
+    };
+    try {
+      await App().AddPatrolItem(item);
+      $('#plName').value = ''; $('#plHost').value = ''; $('#plPorts').value = '';
+      toast(`已添加巡检设备：${item.name}（${ptIntervalText(item.intervalMin)}）`);
+      ptOnShow();
+    } catch (e) { toast('添加失败：' + (e.message || e)); }
+  }
+  function buildPatrolReport() {
+    const P = state.patrol;
+    const items = P.items || [], recs = P.records || [];
+    const failed = items.filter((x) => x.lastOk === false).length;
+    const never = items.filter((x) => x.lastOk === null || x.lastOk === undefined).length;
+    return {
+      title: '关键设备巡检报告（NetProbe 定时巡检）', kind: '定时巡检', target: `巡检设备 ${items.length} 台`,
+      startedAt: '', durationMs: 0,
+      conclusion: `共 ${items.length} 台设备（启用 ${items.filter((x) => x.enabled).length} 台），上次巡检异常 ${failed} 台，未巡检 ${never} 台，累计巡检记录 ${recs.length} 条`,
+      overall: failed > 0 ? 'fail' : (items.length ? 'pass' : 'warn'),
+      summary: [{ key: '设备总数', value: String(items.length) }, { key: '启用', value: String(items.filter((x) => x.enabled).length) }, { key: '上次异常', value: String(failed) }, { key: '未巡检', value: String(never) }, { key: '记录数', value: String(recs.length) }, { key: '说明', value: '巡检仅在 NetProbe 运行时执行，判定规则：填了端口则全部端口开放为正常，否则 Ping 通为正常' }],
+      sections: [
+        { title: '巡检设备清单', columns: ['名称', '主机', '端口', '周期', '启用', '最近巡检', '结果', '延迟(ms)', '说明'], rows: items.map((it) => [it.name, it.host, (it.ports || []).join(', ') || '（仅 Ping）', ptIntervalText(it.intervalMin), it.enabled ? '是' : '否', it.lastRun || '未巡检', it.lastOk === null || it.lastOk === undefined ? '未巡检' : (it.lastOk ? '正常' : '异常'), it.lastRttMs ? String(it.lastRttMs) : '', it.lastError || '']) },
+        { title: '巡检记录（按时间先后）', columns: ['时间', '设备', '主机', '结果', 'Ping', '延迟(ms)', '端口', '说明'], rows: recs.map((r) => [r.time, r.name, r.host, r.ok ? '正常' : '异常', r.pingOk ? '通' : '无应答', r.rttMs ? String(r.rttMs) : '', (r.ports || []).map((p) => `${p.port}:${p.open ? '开放' : '关闭'}`).join(' ') || '', r.error || '']) },
+      ],
+    };
+  }
+
+  /* ============================ 4. 公网出口与 NAT 检测 ============================ */
+  const NAT_STEPS = [
+    { key: 'local', text: '读取本机出口网卡、网关与系统代理设置' },
+    { key: 'public', text: '查询公网出口 IP（ipip.net → ip.sb → ipinfo.io → ipify → 3322）' },
+    { key: 'stun', text: 'STUN 多服务器探测 NAT 类型（含地址切换测试）' },
+    { key: 'upnp', text: 'SSDP / UPnP 读取网关 WAN 地址与端口映射' },
+    { key: 'diag', text: '汇总诊断结论与排查建议' },
+  ];
+  function natRenderSteps(activeKey) {
+    const idx = NAT_STEPS.findIndex((s) => s.key === activeKey);
+    const allDone = activeKey === '__done__';
+    $('#natSteps').innerHTML = NAT_STEPS.map((s, i) => {
+      let cls = '';
+      if (allDone || (idx >= 0 && i < idx)) cls = 'done';
+      else if (i === idx) cls = 'active';
+      const tag = cls === 'active' ? '<span class="tag info">进行中</span>' : (cls === 'done' ? '<span class="tag ok">完成</span>' : '');
+      return `<div class="step ${cls}"><span class="dot"></span><span>${i + 1}. ${esc(s.text)}</span>${tag}</div>`;
+    }).join('');
+  }
+  async function natStart() {
+    if (state.nat.running) return;
+    state.nat.running = true;
+    $('#natRun').disabled = true;
+    $('#natExport').disabled = true;
+    $('#natSummary').innerHTML = '';
+    $('#natConclusion').className = 'alert info';
+    $('#natConclusion').textContent = '检测中，约需 5~12 秒（含 STUN 与 UPnP 超时等待）…';
+    $('#natFindings').innerHTML = '';
+    $('#natSugg').innerHTML = '<li class="muted">检测完成后给出建议。</li>';
+    natRenderSteps('local');
+    try { await App().StartNatCheck(); } catch (e) { state.nat.running = false; $('#natRun').disabled = false; toast(e.message || String(e)); }
+  }
+  function natRender(res) {
+    state.nat.result = res;
+    const pub = res.public || {}, loc = res.local || {}, st = res.stun || {}, up = res.upnp || {};
+    const lvlTagMap = { ok: 'ok', info: 'info', warn: 'warn', bad: 'bad', };
+    const c = $('#natConclusion');
+    c.className = ({ ok: 'alert ok', info: 'alert info', warn: 'alert warn', bad: 'alert' })[res.level] || 'alert info';
+    c.textContent = res.conclusion || '检测完成';
+
+    $('#natSummary').innerHTML = `<span class="chip">公网 IP <b class="mono">${esc(pub.ip || '未获取')}</b></span><span class="chip">NAT <b>${esc(st.natLabel || '未知')}</b></span>` + ((loc.tunDetected || loc.proxyEnabled || loc.envProxy || loc.autoConfigUrl) ? '<span class="chip">代理 / TUN <b style="color:#d97706">已接管</b></span>' : '<span class="chip">代理 / TUN <b>未发现</b></span>') + `<span class="chip">UPnP <b>${up.found ? (up.mappingCount || 0) + ' 条映射' : '未发现'}</b></span><span class="chip">耗时 <b>${((res.elapsedMs || 0) / 1000).toFixed(1)} s</b></span>`;
+
+    const kv = [
+      ['公网出口 IP', (pub.ip || '未获取') + (pub.source ? '（来源 ' + pub.source + '）' : '')],
+      ['归属地 / 运营商', [pub.location, pub.isp].filter(Boolean).join(' · ') || '—'],
+      ['NAT 类型', st.natLabel || '未知'],
+      ['STUN 映射地址', st.mappedIp ? `${st.mappedIp}:${st.mappedPort}` : '—'],
+      ['本机出口（到 STUN）', st.localIp ? `${st.localIp}:${st.localPort}` : '—'],
+      ['本机默认网卡', (loc.primaryIface || '—') + (loc.primaryDesc ? ' · ' + loc.primaryDesc : '') + (loc.primaryType ? '（' + loc.primaryType + '）' : '')],
+      ['本机路由网关', (loc.gateways || []).join('、') || '—'],
+      ['系统代理', loc.proxyEnabled ? ('已开启 ' + (loc.proxyServer || '')) : (loc.autoConfigUrl ? ('PAC：' + loc.autoConfigUrl) : '未开启')],
+      ['环境变量代理', loc.envProxy || '—'],
+      ['TUN / VPN 虚拟网卡', loc.tunDetected ? (loc.tunNames || []).join('、') : '未发现'],
+      ['UPnP 网关', up.found ? ((up.igd || 'IGD') + (up.model ? ' · ' + up.model : '')) : '未发现'],
+      ['路由器 WAN 地址', up.wanIp || '—'],
+      ['UPnP 端口映射', up.found ? String(up.mappingCount || 0) + ' 条' : '—'],
+      ['检测时间', (res.time || '') + ' · 耗时 ' + ((res.elapsedMs || 0) / 1000).toFixed(1) + ' 秒'],
+    ];
+    $('#natKV').innerHTML = kv.map(([k, v]) => `<div class="kv"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join('');
+
+    $('#natFindings').innerHTML = (res.findings || []).map((f) => `<div class="finding ${esc(f.level)}"><span class="tag ${lvlTagMap[f.level] || 'muted'}">${esc(lvlName(f.level))}</span><div class="body"><div class="ft">${esc(f.title)}</div><div class="fd">${esc(f.detail)}</div></div></div>`).join('');
+
+    const sg = res.suggestions || [];
+    $('#natSugg').innerHTML = sg.length ? sg.map((s) => `<li>${esc(s)}</li>`).join('') : '<li class="muted">未发现需要特别处理的问题。</li>';
+
+    const atts = pub.attempts || [];
+    $('#natSources tbody').innerHTML = atts.length ? atts.map((a) => `<tr><td>${esc(a.name)}</td><td>${a.ok ? '<span class="tag ok">成功</span>' : '<span class="tag bad">失败</span>'}</td><td class="mono">${esc(a.ip || '—')}</td><td class="mono small">${a.ms || 0} ms</td><td class="wrap small">${esc(a.ok ? ([a.location, a.isp].filter(Boolean).join(' · ') || '—') : (a.error || ''))}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">无查询记录</td></tr>';
+
+    const srvs = st.servers || [];
+    $('#natStunTable tbody').innerHTML = srvs.length ? srvs.map((s) => `<tr><td class="mono small">${esc(s.server)}</td><td>${s.ok ? '<span class="tag ok">成功</span>' : '<span class="tag muted">无响应</span>'}</td><td class="mono">${s.ok ? esc(s.mappedIp + ':' + s.mappedPort) : '—'}</td><td class="mono small">${s.ok ? Number(s.rttMs || 0).toFixed(0) + ' ms' : '—'}</td><td class="wrap small">${esc(s.ok ? ('应答来自 ' + (s.respFrom || '')) : (s.error || ''))}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">无 STUN 探测记录</td></tr>';
+
+    $('#natUpnpInfo').textContent = up.found ? `UPnP 网关：${up.igd || 'IGD'}${up.manufacturer ? '（' + up.manufacturer + ' ' + (up.model || '') + '）' : ''}，WAN 地址 ${up.wanIp || '未知'}，服务 ${up.serviceType || '—'}。UPnP 列表只包含通过 UPnP 建立的映射，手工添加的端口转发不会出现在这里。` : ('UPnP：' + (up.error || '未发现 UPnP 网关'));
+
+    const maps = up.mappings || [];
+    $('#natMapTable tbody').innerHTML = maps.length ? maps.map((m) => `<tr><td>${esc(m.protocol || '—')}</td><td class="mono">${m.externalPort}</td><td class="mono">${esc(m.internalClient || '')}:${m.internalPort}</td><td class="wrap small">${esc(m.description || '—')}</td><td>${m.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag muted">停用</span>'}</td><td class="mono small">${m.leaseDuration || 0}</td></tr>`).join('') : `<tr><td colspan="6" class="empty">${up.found ? ((up.mappingCount || 0) === 0 ? '当前没有任何 UPnP 端口映射（手工端口转发不会显示在这里）' : '未能读取映射明细') : '未发现 UPnP 网关或未开启 UPnP'}</td></tr>`;
+  }
+  function buildNatReport(res) {
+    const pub = res.public || {}, loc = res.local || {}, st = res.stun || {}, up = res.upnp || {};
+    return {
+      title: '公网出口与 NAT 检测报告', kind: '出口NAT', target: pub.ip || '公网出口',
+      startedAt: '', durationMs: res.elapsedMs || 0,
+      conclusion: res.conclusion || '',
+      overall: ({ ok: 'pass', info: 'pass', warn: 'warn', bad: 'fail' })[res.level] || 'info',
+      summary: [
+        { key: '公网出口 IP', value: (pub.ip || '未获取') + (pub.source ? '（' + pub.source + '）' : '') },
+        { key: '归属地', value: pub.location || '—' }, { key: '运营商', value: pub.isp || '—' },
+        { key: 'NAT 类型', value: st.natLabel || '未知' },
+        { key: 'STUN 映射', value: st.mappedIp ? `${st.mappedIp}:${st.mappedPort}` : '—' },
+        { key: '本机出口', value: st.localIp ? `${st.localIp}:${st.localPort}` : '—' },
+        { key: 'UPnP 网关', value: up.found ? (up.igd || 'IGD') + (up.model ? ' · ' + up.model : '') : '未发现' },
+        { key: '路由器 WAN 地址', value: up.wanIp || '—' },
+        { key: 'UPnP 端口映射', value: up.found ? String(up.mappingCount || 0) + ' 条' : '—' },
+        { key: '系统代理 / 环境代理', value: (loc.proxyEnabled ? ('系统代理开启 ' + (loc.proxyServer || '')) : '系统代理未开启') + (loc.envProxy ? '；环境变量 ' + loc.envProxy : '') },
+        { key: 'TUN / VPN 虚拟网卡', value: loc.tunDetected ? (loc.tunNames || []).join('、') : '未发现' },
+        { key: '检测耗时', value: ((res.elapsedMs || 0) / 1000).toFixed(1) + ' 秒' },
+      ],
+      sections: [
+        { title: '诊断发现', columns: ['级别', '项目', '说明'], rows: (res.findings || []).map((f) => [lvlName(f.level), f.title, f.detail]) },
+        { title: '排查建议', columns: ['序号', '建议'], rows: (res.suggestions || []).map((s, i) => [String(i + 1), s]) },
+        { title: 'STUN 服务器明细', columns: ['服务器', '结果', '映射地址', '本地地址', 'RTT(ms)', '备注'], rows: (st.servers || []).map((s) => [s.server, s.ok ? '成功' : '无响应', s.ok ? `${s.mappedIp}:${s.mappedPort}` : '', s.localIp ? `${s.localIp}:${s.localPort}` : '', s.ok ? Number(s.rttMs || 0).toFixed(0) : '', s.ok ? ('应答来自 ' + (s.respFrom || '')) : (s.error || '')]) },
+        { title: '公网 IP 查询来源', columns: ['来源', 'URL', '结果', 'IP', '归属地 / ISP', '耗时(ms)', '错误'], rows: (pub.attempts || []).map((a) => [a.name, a.url, a.ok ? '成功' : '失败', a.ip || '', [a.location, a.isp].filter(Boolean).join(' · '), String(a.ms || 0), a.error || '']) },
+        { title: 'UPnP 端口映射', columns: ['协议', '外部端口', '内部目标', '说明', '状态', '租期(s)'], rows: (up.mappings || []).map((m) => [m.protocol || '', String(m.externalPort), `${m.internalClient || ''}:${m.internalPort}`, m.description || '', m.enabled ? '启用' : '停用', String(m.leaseDuration || 0)]) },
+      ],
+    };
+  }
+
+  /* ---------- v1.6 事件订阅 ---------- */
+  function registerEventsV16() {
+    rt.EventsOn('fp:result', (r) => {
+      const F = state.fingerprint;
+      if (!F.taskId || r.taskId !== F.taskId) return;
+      F.results.push(r);
+      fpScheduleRender();
+    });
+    rt.EventsOn('fp:progress', (p) => {
+      const F = state.fingerprint;
+      if (!F.taskId || p.taskId !== F.taskId || !F.running) return;
+      const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : 0;
+      $('#fpBar').style.width = pct.toFixed(1) + '%';
+      $('#fpProg').textContent = `${p.done} / ${p.total} · 开放 ${p.open}`;
+      $('#fpSummary').innerHTML = `<span class="chip">主机 <b>${(F.hosts || []).length}</b></span><span class="chip">已探测 <b>${p.done}</b> / ${p.total}</span><span class="chip">开放端口 <b>${p.open}</b></span>`;
+    });
+    rt.EventsOn('fp:done', (S) => {
+      const F = state.fingerprint;
+      if (!F.taskId || S.taskId !== F.taskId) return;
+      F.summary = S;
+      F.results = S.results || [];
+      fpSetRunning(false);
+      $('#fpBar').style.width = '100%';
+      fpRenderSummary(S);
+      fpRenderTable();
+      $('#fpProg').textContent = S.error ? ('失败：' + S.error) : (S.stopped ? '已手动停止' : '探测完成');
+      if (S.error) { toast('协议指纹探测失败：' + S.error); return; }
+      $('#fpExport').disabled = false;
+      const lvl = (S.open || 0) > 0 ? 'pass' : 'warn';
+      saveHistory('协议指纹', `协议指纹探测 · ${S.hostCount || (F.hosts || []).length} 台主机`, (S.hosts || F.hosts || []).slice(0, 6).join(', '), `探测 ${S.total || 0} 个组合，开放端口 ${S.open || 0} 个，识别设备 ${S.identified || 0} 个`, lvl, buildFpReport(F));
+      toast(`探测完成：开放端口 ${S.open || 0} 个，识别设备 ${S.identified || 0} 个`);
+    });
+
+    rt.EventsOn('iperf:srv', (snap) => { ipSrvRender(snap); });
+    rt.EventsOn('iperf:tick', (t) => {
+      const I = state.iperf;
+      if (!I.taskId || t.taskId !== I.taskId || !I.running) return;
+      I.ticks.push({ second: t.second, up: t.tickUpMbps || 0, down: t.tickDownMbps || 0, bytesUp: t.bytesUp || 0, bytesDown: t.bytesDown || 0 });
+      ipDrawChart();
+      const tbody = $('#ipTable tbody');
+      if (tbody.querySelector('.empty')) tbody.innerHTML = '';
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td class="mono">${t.second}</td><td class="mono">${(t.tickUpMbps || 0).toFixed(1)}</td><td class="mono">${(t.tickDownMbps || 0).toFixed(1)}</td><td class="mono muted">${fmtBytes(t.bytesUp || 0)}</td><td class="mono muted">${fmtBytes(t.bytesDown || 0)}</td>`;
+      tbody.appendChild(tr);
+      const wrap = tbody.closest('.table-wrap');
+      if (wrap) wrap.scrollTop = wrap.scrollHeight;
+      $('#ipCliTag').textContent = `测试中 ${t.second} s · 上行 ${(t.tickUpMbps || 0).toFixed(1)} · 下行 ${(t.tickDownMbps || 0).toFixed(1)} Mbps`;
+    });
+    rt.EventsOn('iperf:done', (r) => {
+      const I = state.iperf;
+      if (!I.taskId || r.taskId !== I.taskId) return;
+      I.summary = r;
+      I.running = false;
+      $('#ipStop').disabled = true;
+      $('#ipStart').disabled = false;
+      ipRenderResult(r);
+      $('#ipCliTag').className = 'tag ' + (r.error ? 'bad' : 'ok');
+      $('#ipCliTag').textContent = r.error ? '失败' : (r.stopped ? '已停止' : '完成');
+      if (!r.error) {
+        $('#ipExport').disabled = false;
+        const dirName = (IP_DIR_NAME[r.dir] || r.dir || '').split('（')[0];
+        saveHistory('内网吞吐', `内网吞吐测试 · ${r.host}:${r.port}`, `${r.host}:${r.port}`, `${dirName} · 上行 ${(r.upMbps || 0).toFixed(1)} Mbps / 下行 ${(r.downMbps || 0).toFixed(1)} Mbps · ${r.streams} 路并发 · ${((r.durationMs || 0) / 1000).toFixed(1)} 秒`, 'pass', buildIperfReport(r, I.ticks));
+        toast(`测试完成：上行 ${(r.upMbps || 0).toFixed(1)} Mbps，下行 ${(r.downMbps || 0).toFixed(1)} Mbps`);
+      } else {
+        toast('吞吐测试失败：' + r.error);
+      }
+    });
+
+    rt.EventsOn('patrol:update', (st) => { ptApplyState(st); });
+
+    rt.EventsOn('nat:progress', (p) => {
+      if (!state.nat.running) return;
+      natRenderSteps(p.stage);
+    });
+    rt.EventsOn('nat:done', (res) => {
+      state.nat.running = false;
+      $('#natRun').disabled = false;
+      $('#natRun').textContent = '重新检测';
+      natRenderSteps('__done__');
+      natRender(res);
+      $('#natExport').disabled = false;
+      const lvlMap = { ok: 'pass', info: 'pass', warn: 'warn', bad: 'fail' };
+      saveHistory('出口NAT', `公网出口与 NAT 检测 · ${(res.public && res.public.ip) || '未获取公网 IP'}`, (res.public && res.public.ip) || '公网出口', `${(res.stun && res.stun.natLabel) || 'NAT 未知'}；${res.conclusion || ''}`, lvlMap[res.level] || 'info', buildNatReport(res));
+      toast('检测完成：' + ((res.stun && res.stun.natLabel) || ''));
+    });
+  }
+
+  /* ---------- v1.6 事件绑定 ---------- */
+  function bindAllV16() {
+    // fingerprint
+    $$('.fp-preset').forEach((b) => b.addEventListener('click', () => { $('#fpPorts').value = b.dataset.ports; }));
+    $('#fpStart').addEventListener('click', fpStart);
+    $('#fpStop').addEventListener('click', fpStop);
+    $('#fpSearch').addEventListener('input', fpRenderTable);
+    $('#fpFilter').addEventListener('change', fpRenderTable);
+    $('#fpExport').addEventListener('click', () => { if (state.fingerprint.summary) exportReport(buildFpReport(state.fingerprint), 'html'); });
+
+    // iperf
+    $$('#ipDir button').forEach((b) => b.addEventListener('click', () => { $$('#ipDir button').forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#ipSrvStart').addEventListener('click', async () => {
+      const port = Math.min(65535, Math.max(1, toNum($('#ipSrvPort').value, 5201)));
+      $('#ipSrvStart').disabled = true;
+      try { await App().StartIperfServer(port); }
+      catch (e) { $('#ipSrvStart').disabled = false; toast('启动服务端失败：' + (e.message || e)); }
+    });
+    $('#ipSrvStop').addEventListener('click', async () => {
+      try { await App().StopIperfServer(); } catch (e) { toast('停止失败：' + (e.message || e)); }
+    });
+    $('#ipStart').addEventListener('click', ipStart);
+    $('#ipStop').addEventListener('click', ipStop);
+    $('#ipExport').addEventListener('click', () => { if (state.iperf.summary) exportReport(buildIperfReport(state.iperf.summary, state.iperf.ticks), 'html'); });
+
+    // patrol
+    $('#plAdd').addEventListener('click', ptAdd);
+    $('#plHost').addEventListener('keydown', (e) => { if (e.key === 'Enter') ptAdd(); });
+    $('#plName').addEventListener('keydown', (e) => { if (e.key === 'Enter') ptAdd(); });
+    $('#plRunAll').addEventListener('click', () => {
+      if (!(state.patrol.items || []).length) { toast('请先添加巡检设备'); return; }
+      App().RunPatrolNow();
+      toast('已触发全部启用设备的即时巡检');
+    });
+    $('#plClear').addEventListener('click', async () => {
+      if (!(state.patrol.records || []).length) { toast('暂无巡检记录'); return; }
+      if (!window.confirm('确定清空全部巡检记录吗？（巡检设备清单保留）')) return;
+      try { await App().ClearPatrolRecords(); } catch (e) { toast('清空失败：' + (e.message || e)); }
+    });
+    $('#plExport').addEventListener('click', () => { exportReport(buildPatrolReport(), 'html'); });
+    $('#plSearch').addEventListener('input', ptRender);
+    $('#plFilter').addEventListener('change', ptRender);
+    $('#plItems').addEventListener('change', async (e) => {
+      const cb = e.target.closest('input[data-act="toggle"]');
+      if (!cb) return;
+      try { await App().TogglePatrolItem(cb.dataset.id); } catch (err) { toast('切换失败：' + (err.message || err)); ptOnShow(); }
+    });
+    $('#plItems').addEventListener('click', async (e) => {
+      const b = e.target.closest('button[data-act]');
+      if (!b) return;
+      const id = b.dataset.id;
+      const act = b.dataset.act;
+      if (act === 'run') { App().RunPatrolItem(id); toast('已触发单设备巡检'); }
+      else if (act === 'del') {
+        const it = (state.patrol.items || []).find((x) => x.id === id);
+        if (!window.confirm(`确定删除巡检设备“${it ? it.name : id}”吗？（历史巡检记录会保留）`)) return;
+        try { await App().DeletePatrolItem(id); ptOnShow(); } catch (err) { toast('删除失败：' + (err.message || err)); }
+      }
+    });
+
+    // nat
+    $('#natRun').addEventListener('click', natStart);
+    $('#natExport').addEventListener('click', () => { if (state.nat.result) exportReport(buildNatReport(state.nat.result), 'html'); });
+
+    window.addEventListener('resize', () => { ipDrawChart(); });
+  }
+
+  /* ---------- v1.6 初始化 ---------- */
+  async function initV16() {
+    if (!$('#fpPorts').value) $('#fpPorts').value = FP_PORTS_DEFAULT;
+    fpOnShow();
+    natRenderSteps('');
+    ipDrawChart();
+    try { const snap = await App().GetIperfServer(); ipSrvRender(snap); } catch (e) { console.warn('GetIperfServer failed', e); }
+    ptOnShow();
+  }
+
   /* ============================ 事件订阅 ============================ */
   function registerEvents() {
     rt.EventsOn('checkup:step', (step) => { if (state.checkup.running) ckFill(step); });
@@ -2253,6 +2950,8 @@
         saveHistory('宽带测速', `${r.direction === 'up' ? '上传' : '下载'}测速 · ${r.url}`, r.url, `${r.direction === 'up' ? '上传' : '下载'}平均 ${(r.avgMbps || 0).toFixed(1)} Mbps，峰值 ${(r.peakMbps || 0).toFixed(1)} Mbps` + (r.grade ? `，缓冲膨胀 ${r.grade}` : ''), 'pass', buildSpeedReport(r));
       }
     });
+
+    registerEventsV16();
   }
 
   /* ============================ 事件绑定 ============================ */
@@ -2454,6 +3153,8 @@
     });
 
     window.addEventListener('resize', () => { drawLineChart('ping'); drawLineChart('sp'); });
+
+    bindAllV16();
   }
 
   /* ============================ 初始化 ============================ */
@@ -2479,6 +3180,7 @@
     pingRenderStats();
     drawLineChart('ping');
     drawLineChart('sp');
+    initV16();
     // 恢复授权勾选（同一会话内）
     try {
       if (sessionStorage.getItem('netprobe_consent') === '1') { $('#swConsent').checked = true; $('#swStart').disabled = false; }

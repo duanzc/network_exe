@@ -14,7 +14,11 @@ import (
 	"netprobe/internal/checkup"
 	"netprobe/internal/discover"
 	"netprobe/internal/dnsx"
+	"netprobe/internal/fingerprint"
 	"netprobe/internal/httpcheck"
+	"netprobe/internal/iperf"
+	"netprobe/internal/natinfo"
+	"netprobe/internal/patrol"
 	"netprobe/internal/probe"
 	"netprobe/internal/report"
 	"netprobe/internal/scan"
@@ -25,22 +29,31 @@ import (
 )
 
 // AppVersion is the application version.
-const AppVersion = "1.5.0"
+const AppVersion = "1.6.0"
 
 // App is the Wails binding struct exposed to the frontend as window.go.main.App.
 type App struct {
 	ctx   context.Context
 	mu    sync.Mutex
 	tasks map[string]context.CancelFunc
+
+	patrol   *patrol.Manager
+	iperfMu  sync.Mutex
+	iperfSrv *iperf.Server
 }
 
 // NewApp creates the application binding object.
 func NewApp() *App {
-	return &App{tasks: map[string]context.CancelFunc{}}
+	a := &App{tasks: map[string]context.CancelFunc{}}
+	a.patrol = patrol.NewManager(a.emit)
+	return a
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	if a.patrol != nil {
+		a.patrol.Start()
+	}
 }
 
 func (a *App) emit(event string, data any) {
@@ -312,4 +325,134 @@ func (a *App) DeleteHistory(id string) error {
 // ClearHistory removes all records.
 func (a *App) ClearHistory() error {
 	return store.Clear()
+}
+
+// ---------------------------------------------------------------------------
+// v1.6.0: 协议指纹探测 / 内嵌吞吐引擎 / 关键设备定时巡检 / 公网出口与 NAT 检测
+// ---------------------------------------------------------------------------
+
+// StartFingerprint starts a protocol fingerprint probe (streams fp:result, fp:progress, fp:done).
+func (a *App) StartFingerprint(req fingerprint.Request) error {
+	ctx, err := a.newTask(req.TaskID)
+	if err != nil {
+		return err
+	}
+	go func() {
+		defer a.endTask(req.TaskID)
+		fingerprint.Run(ctx, req, a.emit)
+	}()
+	return nil
+}
+
+// StartIperfClient starts a throughput test as client (streams iperf:tick, iperf:done).
+func (a *App) StartIperfClient(req iperf.ClientRequest) error {
+	ctx, err := a.newTask(req.TaskID)
+	if err != nil {
+		return err
+	}
+	go func() {
+		defer a.endTask(req.TaskID)
+		iperf.RunClient(ctx, req, a.emit)
+	}()
+	return nil
+}
+
+// StartIperfServer starts (or restarts) the embedded throughput server on the given port (streams iperf:srv).
+func (a *App) StartIperfServer(port int) error {
+	if port <= 0 || port > 65535 {
+		return errors.New("端口需在 1~65535 之间")
+	}
+	a.iperfMu.Lock()
+	defer a.iperfMu.Unlock()
+	if a.iperfSrv != nil {
+		a.iperfSrv.Stop()
+		a.iperfSrv = nil
+	}
+	srv, err := iperf.StartServer(port, a.emit)
+	if err != nil {
+		return err
+	}
+	a.iperfSrv = srv
+	a.emit("iperf:srv", srv.Snapshot())
+	return nil
+}
+
+// StopIperfServer stops the embedded throughput server.
+func (a *App) StopIperfServer() bool {
+	a.iperfMu.Lock()
+	defer a.iperfMu.Unlock()
+	if a.iperfSrv == nil {
+		return false
+	}
+	a.iperfSrv.Stop()
+	a.iperfSrv = nil
+	a.emit("iperf:srv", iperf.ServerSnapshot{Running: false, Port: 0})
+	return true
+}
+
+// GetIperfServer returns the current embedded throughput server snapshot.
+func (a *App) GetIperfServer() iperf.ServerSnapshot {
+	a.iperfMu.Lock()
+	srv := a.iperfSrv
+	a.iperfMu.Unlock()
+	if srv == nil {
+		return iperf.ServerSnapshot{Running: false}
+	}
+	return srv.Snapshot()
+}
+
+// GetPatrolState returns the patrol watchlist and recent records.
+func (a *App) GetPatrolState() patrol.State {
+	return a.patrol.State()
+}
+
+// AddPatrolItem adds a device to the patrol watchlist.
+func (a *App) AddPatrolItem(item patrol.Item) (patrol.Item, error) {
+	return a.patrol.AddItem(item)
+}
+
+// UpdatePatrolItem edits an existing patrol device.
+func (a *App) UpdatePatrolItem(item patrol.Item) error {
+	return a.patrol.UpdateItem(item)
+}
+
+// TogglePatrolItem enables/disables a patrol device.
+func (a *App) TogglePatrolItem(id string) bool {
+	return a.patrol.ToggleItem(id)
+}
+
+// DeletePatrolItem removes a patrol device.
+func (a *App) DeletePatrolItem(id string) error {
+	return a.patrol.DeleteItem(id)
+}
+
+// RunPatrolNow triggers an immediate patrol of all enabled devices.
+func (a *App) RunPatrolNow() {
+	a.patrol.RunNow()
+}
+
+// RunPatrolItem triggers an immediate check of a single device.
+func (a *App) RunPatrolItem(id string) {
+	a.patrol.RunItem(id)
+}
+
+// ClearPatrolRecords removes all patrol records.
+func (a *App) ClearPatrolRecords() {
+	a.patrol.ClearRecords()
+}
+
+// StartNatCheck runs the public egress / NAT diagnosis (streams nat:progress and nat:done).
+func (a *App) StartNatCheck() error {
+	ctx, err := a.newTask("nat-check")
+	if err != nil {
+		return errors.New("公网出口检测正在进行中，请稍候")
+	}
+	go func() {
+		defer a.endTask("nat-check")
+		res := natinfo.Run(ctx, func(stage, text string) {
+			a.emit("nat:progress", map[string]string{"stage": stage, "text": text})
+		})
+		a.emit("nat:done", res)
+	}()
+	return nil
 }
