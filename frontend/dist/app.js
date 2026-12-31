@@ -32,6 +32,9 @@
     checkup: { result: null, running: false },
     localPorts: [],
     history: [],
+    gwProbes: {},
+    gwRunning: false,
+    nicOpen: {},
   };
 
   /* ============================ 通用 UI ============================ */
@@ -55,6 +58,7 @@
     $$('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.page === name));
     $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + name));
     $('#pageTitle').textContent = PAGE_TITLES[name];
+    if (name === 'dashboard' && state.sysinfo) nicRender();
     if (name === 'history') loadHistory();
     if (name === 'ports') loadPorts(false);
     if (name === 'sweep') {
@@ -266,15 +270,206 @@
         const mask = v4.length ? v4.map((x) => x.mask).join(', ') : '—';
         const gw = (a.gateways || []).join(', ') || '—';
         const status = a.loopback ? '<span class="tag muted">回环</span>' : a.up ? '<span class="tag ok">已启用</span>' : '<span class="tag muted">未启用</span>';
-        const mark = a.isDefault ? '<span class="tag info">默认路由</span>' : '';
-        return `<tr><td>${esc(a.name)}</td><td>${status}</td><td class="mono">${esc(ip)}</td><td class="mono">${esc(mask)}</td><td class="mono">${esc(gw)}</td><td class="mono">${esc(a.mac || '—')}</td><td>${mark}</td></tr>`;
+        const mark = a.isDefault ? ' <span class="tag info">默认路由</span>' : '';
+        const dnsHtml = (a.dns || []).length ? esc((a.dns || []).join(', ')) : '<span class="muted">—</span>';
+        return `<tr><td>${esc(a.name)}${mark}</td><td>${status}</td><td>${esc(a.type || '—')}</td><td class="mono">${esc(nicSpeedText(a.linkMbps))}</td><td class="mono">${esc(ip)}</td><td class="mono">${esc(mask)}</td><td class="mono">${esc(gw)}</td><td class="mono">${dnsHtml}</td><td class="mono">${esc(a.mac || '—')}</td><td class="small muted" title="${esc(a.desc || '')}">${esc(a.desc || '—')}</td></tr>`;
       }).join('');
-      $('#adapterTable tbody').innerHTML = rows || '<tr><td colspan="7" class="empty">未检测到任何网络适配器</td></tr>';
+      $('#adapterTable tbody').innerHTML = rows || '<tr><td colspan="10" class="empty">未检测到任何网络适配器</td></tr>';
       swRenderLocalChips();
       loopRenderAdapters();
       dvRenderAdapters();
       if (!$('#swSubnet').value && info.primaryCidr) $('#swSubnet').value = info.primaryCidr;
+      nicRender();
     } catch (e) { toast('读取本机网络信息失败：' + (e.message || e)); }
+  }
+
+  /* ============================ 多网卡 / 多网段总览（v1.5） ============================ */
+  function nicSpeedText(mbps) {
+    const n = Number(mbps);
+    if (!Number.isFinite(n) || n <= 0) return '未知';
+    if (n >= 1000) return (Math.round(n / 100) / 10) + ' Gbps';
+    return Math.round(n) + ' Mbps';
+  }
+  function nicSubnetOf(x) {
+    if (!x || !x.ip) return '';
+    const prefix = Number(x.prefix) || maskToPrefix(x.mask);
+    const ipv = ipToU32(x.ip);
+    if (!prefix || !Number.isFinite(ipv)) return '';
+    const size = Math.pow(2, 32 - prefix);
+    return u32ToIp(Math.floor(ipv / size) * size) + '/' + prefix;
+  }
+  function nicActiveAdapters() {
+    const info = state.sysinfo || {};
+    return (info.adapters || []).filter((a) => a && a.up && !a.loopback && (a.ipv4 || []).length > 0);
+  }
+  function nicLocalCidrs() {
+    const set = {};
+    nicActiveAdapters().forEach((a) => (a.ipv4 || []).forEach((x) => { const c = nicSubnetOf(x); if (c) set[c] = true; }));
+    return set;
+  }
+  // 某网段最近一次扫描的结果摘要（进行中取分组的实时统计与已出现在线主机；完成后取 summary）
+  function nicJobInfo(cidr) {
+    const S = state.sweep || {};
+    const info = { scanned: false, running: false, state: '未扫描', total: 0, done: 0, online: 0, conflicts: 0, hosts: [] };
+    const hasSweep = !!(S.taskId || S.summary || (S.planTotal && S.planTotal > 0));
+    if (!hasSweep) return info;
+    const g = S.groupBySubnet ? S.groupBySubnet[cidr] : null;
+    if (S.running) {
+      info.running = true;
+      info.state = (g && g.stateText) || '扫描中…';
+      info.total = g ? (g.total || 0) : 0;
+      info.done = g ? (g.done || 0) : 0;
+      info.online = g ? (g.online || 0) : 0;
+      info.hosts = (S.hosts || []).filter((h) => h.subnet === cidr);
+      return info;
+    }
+    const sum = S.summary;
+    if (sum) {
+      const sg = (sum.groups || []).find((x) => x.subnet === cidr);
+      if (!sg) return info;
+      info.scanned = true;
+      info.total = sg.total || 0;
+      info.online = sg.online || 0;
+      info.done = sum.stopped ? (g ? (g.done || 0) : (sg.total || 0)) : (sg.total || 0);
+      info.state = sum.stopped ? '已停止' : '完成';
+      const cfSet = {};
+      (sum.conflicts || []).forEach((c) => { cfSet[c.ip] = c; });
+      info.hosts = (sum.hosts || []).filter((h) => h.online !== false && h.subnet === cidr);
+      info.conflicts = info.hosts.filter((h) => cfSet[h.ip] || h.conflict).length;
+      return info;
+    }
+    if (g && !g.invalid && g.total > 0 && S.planTotal > 0) { info.state = '就绪'; info.total = g.total; }
+    return info;
+  }
+  function nicStateTag(info) {
+    if (info.running) return '<span class="tag info">扫描中</span>';
+    if (info.state === '完成') return info.conflicts > 0 ? '<span class="tag warn">完成 · 有冲突</span>' : '<span class="tag ok">完成</span>';
+    if (info.state === '已停止') return '<span class="tag warn">已停止</span>';
+    if (info.state === '就绪') return '<span class="tag muted">就绪 · 待扫描</span>';
+    return '<span class="tag muted">未扫描</span>';
+  }
+  function nicHostsTable(hosts) {
+    if (!hosts || !hosts.length) return '<div class="nic-empty">该网段暂无在线主机记录</div>';
+    const rows = hosts.map((h) => `<tr><td class="mono"><b>${esc(h.ip)}</b></td><td class="mono">${h.icmp ? h.rttMs + ' ms' : '—'}</td><td class="mono">${esc(h.mac || '—')}</td><td>${esc(h.vendor || '—')}</td><td>${esc(h.hostname || '—')}</td><td class="small">${h.conflict ? `<span class="tag bad">冲突</span> ${esc(h.conflict)}` : '<span class="muted">—</span>'}</td></tr>`).join('');
+    return `<table><thead><tr><th>IP 地址</th><th>延迟</th><th>MAC</th><th>厂商</th><th>主机名</th><th>备注</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  function nicGwHtml(a) {
+    const gw = (a.gateways || [])[0] || '';
+    if (!gw) return '<span class="muted">未配置默认网关</span>';
+    const p = state.gwProbes ? state.gwProbes[a.index] : null;
+    let tail = '';
+    if (p) {
+      if (p.ok) tail = ` <span class="tag ok">网关可达 · ${p.rttMs > 0 ? p.rttMs + ' ms' : '<1 ms'}</span>`;
+      else tail = ' <span class="tag bad">网关无应答</span>';
+    }
+    return `<span class="mono">${esc(gw)}</span>${tail}`;
+  }
+  // 渲染“多网卡 / 多网段总览”：每张已启用网卡一张卡片 + 其他扫描网段
+  function nicRender() {
+    const box = $('#nicCards');
+    if (!box) return;
+    const list = nicActiveAdapters();
+    const S = state.sweep || {};
+    const btn = $('#nicGwBtn');
+    if (btn) { btn.disabled = !!state.gwRunning; btn.textContent = state.gwRunning ? '检测网关中…' : '逐网卡检测网关'; }
+    const other = $('#nicOther');
+    if (!list.length) {
+      box.innerHTML = '<div class="nic-empty">未检测到已启用的 IPv4 网卡（请检查网线 / Wi-Fi 连接）</div>';
+      if (other) other.innerHTML = '';
+      return;
+    }
+    box.innerHTML = list.map((a) => {
+      const v4 = a.ipv4 || [];
+      const subnets = [];
+      const seenSub = {};
+      v4.forEach((x) => { const c = nicSubnetOf(x); if (c && !seenSub[c]) { seenSub[c] = true; subnets.push(c); } });
+      const ipLine = v4.map((x) => `${esc(x.ip)}/${x.prefix || maskToPrefix(x.mask)}`).join('　');
+      const dnsList = a.dns || [];
+      const dnsHtml = dnsList.length ? esc(dnsList.join(', ')) : '<span class="muted">未单独配置</span>';
+      const mac = [a.mac, a.mtu ? 'MTU ' + a.mtu : ''].filter(Boolean).join(' · ');
+      const tags = [];
+      if (a.isDefault) tags.push('<span class="tag info">★ 默认网关网卡</span>');
+      tags.push(`<span class="tag muted">${esc(a.type || '网卡')}</span>`);
+      tags.push(`<span class="tag muted">${esc(nicSpeedText(a.linkMbps))}</span>`);
+      const subHtml = subnets.map((cidr) => {
+        const ji = nicJobInfo(cidr);
+        const open = !!(state.nicOpen && state.nicOpen[cidr]);
+        let stats = '';
+        if (ji.running || ji.scanned) {
+          stats = `在线 <b class="c-ok">${ji.online}</b> / 已扫 <b>${ji.done}</b> / 总计 <b>${ji.total}</b>` + (ji.conflicts ? ` · 冲突 <b style="color:#b91c1c">${ji.conflicts}</b>` : '');
+        } else {
+          const pv = parseSweepSubnet(cidr);
+          const pt = (pv && pv.total) || ji.total || 0;
+          stats = pt ? `共 <b>${pt}</b> 个地址 · 尚未扫描` : '尚未扫描';
+        }
+        return `<div class="nic-sub" data-cidr="${esc(cidr)}">
+          <div class="nic-sub-head">
+            <span class="nic-sub-cidr mono">${esc(cidr)}</span>${nicStateTag(ji)}
+            <span class="nic-sub-stats">${stats}</span>
+            <button class="btn primary sm" data-act="scan" data-cidr="${esc(cidr)}" ${S.running ? 'disabled' : ''}>扫描此网段</button>
+            <button class="btn ghost sm" data-act="toggle" data-cidr="${esc(cidr)}">${open ? '收起主机' : '在线主机'}</button>
+          </div>
+          <div class="nic-hosts${open ? '' : ' hidden'}" data-hosts="${esc(cidr)}">${open ? nicHostsTable(ji.hosts) : ''}</div>
+        </div>`;
+      }).join('');
+      return `<div class="nic-card${a.isDefault ? ' def' : ''}" data-if="${a.index}">
+        <div class="nic-head">
+          <div class="nic-name">${esc(a.name)} ${tags.join(' ')}</div>
+          <button class="btn ghost sm" data-act="gw" data-if="${a.index}">检测网关</button>
+        </div>
+        <div class="nic-desc" title="${esc(a.desc || '')}">${esc(a.desc || '—')}</div>
+        <div class="nic-rows">
+          <div class="nic-kv"><span class="k">IPv4 / 掩码</span><span class="v mono">${ipLine || '—'}</span></div>
+          <div class="nic-kv"><span class="k">网关</span><span class="v">${nicGwHtml(a)}</span></div>
+          <div class="nic-kv"><span class="k">本卡 DNS</span><span class="v mono">${dnsHtml}</span></div>
+          <div class="nic-kv"><span class="k">MAC / MTU</span><span class="v mono">${esc(mac || '—')}</span></div>
+        </div>
+        <div class="nic-subnets">${subHtml || '<div class="nic-empty">该网卡没有 IPv4 网段</div>'}</div>
+      </div>`;
+    }).join('');
+    // 其他扫描网段：最近一次扫描中不属于本机任何已启用网卡的网段
+    if (other) {
+      const local = nicLocalCidrs();
+      const groups = (S.summary && S.summary.groups) ? S.summary.groups : [];
+      const extras = groups.filter((g) => !local[g.subnet]);
+      if (!extras.length) { other.innerHTML = ''; }
+      else {
+        other.innerHTML = '<div class="nic-other"><div class="nic-other-title">其他扫描网段（不属于本机任何已启用网卡的网段，来自最近一次网段扫描）</div>'
+          + extras.map((g) => `<span class="nic-other-item"><span class="mono">${esc(g.subnet)}</span><span class="muted">在线 <b class="c-ok">${g.online}</b> / ${g.total}</span><button class="btn ghost sm" data-act="scan" data-cidr="${esc(g.subnet)}" ${S.running ? 'disabled' : ''}>扫描此网段</button></span>`).join('')
+          + '</div>';
+      }
+    }
+  }
+  // 逐网卡检测网关（onlyIf 为空=全部有网关的网卡；否则只提示该网卡结果）
+  async function nicCheckGateways(onlyIf) {
+    if (state.gwRunning) return;
+    state.gwRunning = true; nicRender();
+    try {
+      const res = (await App().CheckAdapterGateways()) || [];
+      const m = {}; res.forEach((p) => { m[p.ifIndex] = p; });
+      state.gwProbes = m;
+      if (onlyIf != null) {
+        const p = m[onlyIf];
+        if (p) toast(p.ok ? `${p.name} 网关 ${p.gateway} 可达（${p.rttMs > 0 ? p.rttMs + ' ms' : '<1 ms'}）` : `${p.name} 网关 ${p.gateway} 无应答`);
+        else toast('该网卡没有可检测的默认网关');
+      } else {
+        const okN = res.filter((p) => p.ok).length;
+        toast(res.length ? `逐网卡网关检测完成：${okN} 张可达 / ${res.length - okN} 张异常（共 ${res.length} 张有网关的网卡）` : '没有带默认网关的已启用网卡');
+      }
+    } catch (e) { toast('网关检测失败：' + (e.message || e)); }
+    state.gwRunning = false; nicRender();
+  }
+  // 从网卡卡片一键扫描该网段：带入网段扫描页，已勾选授权确认时直接开扫
+  function nicScanSubnet(cidr) {
+    const S = state.sweep;
+    if (S.running) { toast('已有网段扫描任务正在运行，请先等待或停止'); return; }
+    $('#swSubnet').value = cidr;
+    S.summary = null; S.results = {}; S.hosts = []; S.done = 0; S.online = 0; S.selectedIp = ''; S.conflictCount = 0;
+    showPage('sweep');
+    swSyncLocalChips();
+    swPreview();
+    if ($('#swConsent').checked) startSweep();
+    else toast(`已填入网段 ${cidr}：请勾选“我确认仅扫描本人拥有或已获授权的网络”后点击“开始扫描”`);
   }
 
   const CK_ORDER = [
@@ -1818,6 +2013,7 @@
       S.total = p.total;
       $('#swBar').style.width = (p.total ? (p.done / p.total) * 100 : 0) + '%';
       $('#swProgText').textContent = `进度 ${p.done}/${p.total} · 发现在线 ${p.online} 台`;
+      if (currentPage === 'dashboard') nicRender();
     });
     rt.EventsOn('sweep:done', (sum) => {
       const S = state.sweep;
@@ -1831,6 +2027,7 @@
         S.groups.forEach((g) => { if (!g.invalid) { g.stateText = '失败'; swUpdateGroup(g); } });
         $('#swSummary').innerHTML = '';
         swUpdateStatus('失败');
+        nicRender();
         return;
       }
       S.planTotal = sum.total;
@@ -1900,6 +2097,7 @@
       const titleText = subnets.length > 3 ? `${subnets.slice(0, 3).join(', ')} 等 ${subnets.length} 个网段` : subnets.join(', ');
       const confTxt = S.conflictCount > 0 ? `，发现 ${S.conflictCount} 处疑似 IP 冲突/ARP 异常` : '，未发现 IP 冲突';
       saveHistory('网段扫描', `网段 ${titleText}`, subnets.join('; '), `共 ${nSub} 个网段、${sum.total} 个地址，在线 ${sum.online} 台${confTxt}，耗时 ${(sum.durationMs / 1000).toFixed(1)} 秒`, sum.online > 0 ? (S.conflictCount > 0 ? 'warn' : 'pass') : 'warn', payload);
+      nicRender();
     });
 
     rt.EventsOn('port:result', (r) => {
@@ -2155,6 +2353,20 @@
       if (cell && cell.dataset.ip) swSelectIp(cell.dataset.ip);
     });
     $('#swExport').addEventListener('click', () => { if (state.sweep.summary) exportReport(buildSweepReport(state.sweep), 'html'); });
+
+    // 多网卡 / 多网段总览（v1.5）
+    $('#nicGwBtn').addEventListener('click', () => nicCheckGateways(null));
+    $('#nicRefresh').addEventListener('click', async () => { await refreshSysInfo(); toast('已刷新多网卡 / 多网段总览'); });
+    const nicClick = (e) => {
+      const b = e.target.closest('button[data-act]');
+      if (!b || b.disabled) return;
+      const act = b.dataset.act;
+      if (act === 'scan') nicScanSubnet(b.dataset.cidr);
+      else if (act === 'gw') nicCheckGateways(toNum(b.dataset.if, null));
+      else if (act === 'toggle') { const c = b.dataset.cidr; state.nicOpen[c] = !state.nicOpen[c]; nicRender(); }
+    };
+    $('#nicCards').addEventListener('click', nicClick);
+    $('#nicOther').addEventListener('click', nicClick);
 
     // port
     $$('.pt-preset').forEach((b) => b.addEventListener('click', () => { $('#ptPorts').value = b.dataset.ports; }));

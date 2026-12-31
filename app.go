@@ -25,7 +25,7 @@ import (
 )
 
 // AppVersion is the application version.
-const AppVersion = "1.4.0"
+const AppVersion = "1.5.0"
 
 // App is the Wails binding struct exposed to the frontend as window.go.main.App.
 type App struct {
@@ -110,6 +110,12 @@ func (a *App) GetLocalPorts() []sysinfo.LocalPort {
 		return []sysinfo.LocalPort{}
 	}
 	return ports
+}
+
+// CheckAdapterGateways pings the default gateway of every active adapter
+// (one independent probe per NIC) and returns per-adapter results.
+func (a *App) CheckAdapterGateways() []sysinfo.GatewayProbe {
+	return sysinfo.ProbeGateways(sysinfo.Get())
 }
 
 // RunCheckup runs the one-click network checkup (streams checkup:step events).

@@ -123,6 +123,21 @@
         <div class="card">
           <div class="card-head">
             <div>
+              <h3>多网卡 / 多网段总览</h3>
+              <div class="hint">按网卡聚合：地址与网段、网关（可逐网卡检测是否可达）、DNS、速率与 MAC；每张网卡名下的网段会汇总最近一次扫描的在线主机与冲突，并可直接“扫描此网段”</div>
+            </div>
+            <div class="flex">
+              <button class="btn ghost sm" id="nicGwBtn">逐网卡检测网关</button>
+              <button class="btn ghost sm" id="nicRefresh">刷新</button>
+            </div>
+          </div>
+          <div id="nicCards" class="nic-grid"><div class="empty small">正在读取网卡信息…</div></div>
+          <div id="nicOther"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
               <h3>一键网络体检</h3>
               <div class="hint">按链路顺序检测：网卡 → 网关 → DNS 配置 → 域名解析 → 外网 → 目标端口（可选），自动定位问题环节</div>
             </div>
@@ -145,8 +160,8 @@
           </div>
           <div class="table-wrap" style="max-height:320px">
             <table class="tbl" id="adapterTable">
-              <thead><tr><th>名称</th><th>状态</th><th>IPv4 地址</th><th>掩码</th><th>网关</th><th>MAC</th><th>说明</th></tr></thead>
-              <tbody><tr><td colspan="7" class="empty">正在读取本机网络信息…</td></tr></tbody>
+              <thead><tr><th>名称</th><th>状态</th><th>类型</th><th>速率</th><th>IPv4 地址</th><th>掩码</th><th>网关</th><th>DNS</th><th>MAC</th><th>说明</th></tr></thead>
+              <tbody><tr><td colspan="10" class="empty">正在读取本机网络信息…</td></tr></tbody>
             </table>
           </div>
         </div>
@@ -651,7 +666,8 @@
         <div class="card">
           <h3>功能路线</h3>
           <ul class="ul">
-            <li><b>v1.4（当前）</b>：内网排障增强第一批——① <b>网段扫描集成 ARP / IP 冲突检测</b>：扫描结束后对在线主机二次 ARP 比对 MAC 变化、检查系统 ARP 表同一 IP 的多条 MAC 记录及不一致，网格橙色标记并在明细与报告新增“冲突 / 异常”列；② <b>设备发现</b>：被动监听 mDNS / SSDP(UPnP) / WS-Discovery(ONVIF) / LLMNR，可选主动发送标准查询（M-SEARCH、mDNS PTR、WS-Discovery Probe 及 NBNS/NetBIOS 广播查询获取 Windows 主机名），自动合并同 IP 设备并补全名称 / 型号 / MAC / 网卡厂商；③ <b>MTU 探测</b>：ICMP + DF 二分逼近路径 MTU，同时探测网关对照，给出封装开销与 MSS 钳制建议；④ <b>子网计算器</b>：CIDR / IP 掩码 / 地址范围即时计算，支持地址归属查询与一键带入网段扫描。</li>
+            <li><b>v1.5（当前）</b>：新增<b>多网卡 / 多网段服务器视图</b>——① 概览页新增“多网卡 / 多网段总览”：按网卡卡片展示 地址/网段、网关、该网卡自己的 DNS、速率、类型、MAC 与驱动描述；② <b>逐网卡检测网关</b>：对每张已启用网卡的默认网关分别 ICMP 探测，显示可达 / 无应答与延迟；③ 每张网卡的网段汇总最近一次网段扫描的 <b>在线主机 / 冲突数量</b>，支持“扫描此网段”一键带入并开始扫描、展开该网段在线主机列表（IP / 延迟 / MAC / 厂商 / 主机名 / 冲突）；不属于本机网段的扫描结果在“其他扫描网段”单独列出；④ “网络适配器”表新增 类型 / 速率 / 该网卡 DNS 列。</li>
+            <li><b>v1.4</b>：内网排障增强第一批——① <b>网段扫描集成 ARP / IP 冲突检测</b>：扫描结束后对在线主机二次 ARP 比对 MAC 变化、检查系统 ARP 表同一 IP 的多条 MAC 记录及不一致，网格橙色标记并在明细与报告新增“冲突 / 异常”列；② <b>设备发现</b>：被动监听 mDNS / SSDP(UPnP) / WS-Discovery(ONVIF) / LLMNR，可选主动发送标准查询（M-SEARCH、mDNS PTR、WS-Discovery Probe 及 NBNS/NetBIOS 广播查询获取 Windows 主机名），自动合并同 IP 设备并补全名称 / 型号 / MAC / 网卡厂商；③ <b>MTU 探测</b>：ICMP + DF 二分逼近路径 MTU，同时探测网关对照，给出封装开销与 MSS 钳制建议；④ <b>子网计算器</b>：CIDR / IP 掩码 / 地址范围即时计算，支持地址归属查询与一键带入网段扫描。</li>
             <li><b>v1.3</b>：新增<b>环路检测</b>——① <b>广播/组播风暴监测</b>：连续采样本机网卡 64 位收包计数器，按非单播 pps、非单播占比、丢包/错包判定 ok/warn/bad 并给出排查建议（免驱动）；② <b>路由追踪环路识别</b>：tracert 路径中同一路由器 IP 再次出现即标注环路区间、提前终止并写入报告。</li>
             <li><b>v1.2</b>：网段扫描支持<b>多网段一次填、一次扫</b>——新增<b>本机网段下拉多选</b>（列出本机全部已启用网卡网段，可连续勾选、全选/清空，勾选即写入输入框、取消即移除），输入框同时支持手动填写/追加任意网段（多行或逗号分隔，可混合 CIDR 与范围）与“填入全部本机网段”；IP 地址状态网格改为<b>按网段分块</b>，每块组头独立显示 状态 / 总计 / 已扫 / 在线 / 离线 / 在线率，全局状态条与进度条同步汇总；点击格子详情、在线主机明细、导出报告与测试记录均标注所属网段，报告新增“各网段统计”。</li>
             <li><b>v1.1</b>：网段扫描界面重构为经典局域网扫描器的<b>IP 地址状态网格</b>（顶部状态条 + 逐格实时上色 + 点击查看详情）。</li>

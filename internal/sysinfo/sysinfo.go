@@ -21,6 +21,9 @@ type IPInfo struct {
 type AdapterInfo struct {
 	Index     int      `json:"index"`
 	Name      string   `json:"name"`
+	Desc      string   `json:"desc"`     // driver description, e.g. "Intel(R) Wi-Fi 6 AX101"
+	Type      string   `json:"type"`     // 以太网 / Wi-Fi / 虚拟网卡 / 隧道/VPN / ...
+	LinkMbps  float64  `json:"linkMbps"` // negotiated link speed in Mbps (0 = unknown)
 	MAC       string   `json:"mac"`
 	MTU       int      `json:"mtu"`
 	Up        bool     `json:"up"`
@@ -28,6 +31,7 @@ type AdapterInfo struct {
 	IPv4      []IPInfo `json:"ipv4"`
 	IPv6      []string `json:"ipv6"`
 	Gateways  []string `json:"gateways"`
+	DNS       []string `json:"dns"` // DNS servers configured on this adapter
 	IsDefault bool     `json:"isDefault"`
 }
 
@@ -63,6 +67,10 @@ func Get() SysInfo {
 	out.LocalSubnets = []string{}
 
 	routes, _ := winapi.GetRoutes()
+	details := map[int]winapi.AdapterNetDetail{}
+	for _, d := range winapi.GetAdapterNetDetails() {
+		details[d.IfIndex] = d
+	}
 	type defRoute struct {
 		ifIndex uint32
 		gw      string
@@ -102,12 +110,38 @@ func Get() SysInfo {
 			IPv4:     []IPInfo{},
 			IPv6:     []string{},
 			Gateways: []string{},
+			DNS:      []string{},
+		}
+		if d, ok := details[ifc.Index]; ok {
+			a.Desc = d.Description
+			a.Type = winapi.AdapterTypeLabel(d.IfType)
+			a.LinkMbps = d.LinkMbps
+			if len(d.DNS) > 0 {
+				a.DNS = append(a.DNS, d.DNS...)
+			}
+			if len(d.Gateways) > 0 {
+				a.Gateways = append(a.Gateways, d.Gateways...)
+			}
+		}
+		if a.Type == "" {
+			if a.Loopback {
+				a.Type = "回环"
+			} else {
+				a.Type = "未知"
+			}
 		}
 		if len(ifc.HardwareAddr) > 0 {
 			a.MAC = strings.ToUpper(ifc.HardwareAddr.String())
 		}
 		if gw, ok := gwByIf[uint32(ifc.Index)]; ok {
-			a.Gateways = []string{gw}
+			// 路由表的默认网关优先，去重后放在最前
+			gws := []string{gw}
+			for _, g := range a.Gateways {
+				if g != gw {
+					gws = append(gws, g)
+				}
+			}
+			a.Gateways = gws
 		}
 		addrs, _ := ifc.Addrs()
 		for _, ad := range addrs {

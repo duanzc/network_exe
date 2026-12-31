@@ -779,6 +779,9 @@ export namespace sysinfo {
 	export class AdapterInfo {
 	    index: number;
 	    name: string;
+	    desc: string;
+	    type: string;
+	    linkMbps: number;
 	    mac: string;
 	    mtu: number;
 	    up: boolean;
@@ -786,6 +789,7 @@ export namespace sysinfo {
 	    ipv4: IPInfo[];
 	    ipv6: string[];
 	    gateways: string[];
+	    dns: string[];
 	    isDefault: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -796,6 +800,9 @@ export namespace sysinfo {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.index = source["index"];
 	        this.name = source["name"];
+	        this.desc = source["desc"];
+	        this.type = source["type"];
+	        this.linkMbps = source["linkMbps"];
 	        this.mac = source["mac"];
 	        this.mtu = source["mtu"];
 	        this.up = source["up"];
@@ -803,6 +810,7 @@ export namespace sysinfo {
 	        this.ipv4 = this.convertValues(source["ipv4"], IPInfo);
 	        this.ipv6 = source["ipv6"];
 	        this.gateways = source["gateways"];
+	        this.dns = source["dns"];
 	        this.isDefault = source["isDefault"];
 	    }
 	
@@ -823,6 +831,34 @@ export namespace sysinfo {
 		    }
 		    return a;
 		}
+	}
+	export class GatewayProbe {
+	    ifIndex: number;
+	    name: string;
+	    subnet: string;
+	    gateway: string;
+	    ok: boolean;
+	    rttMs: number;
+	    sent: number;
+	    recv: number;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GatewayProbe(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ifIndex = source["ifIndex"];
+	        this.name = source["name"];
+	        this.subnet = source["subnet"];
+	        this.gateway = source["gateway"];
+	        this.ok = source["ok"];
+	        this.rttMs = source["rttMs"];
+	        this.sent = source["sent"];
+	        this.recv = source["recv"];
+	        this.error = source["error"];
+	    }
 	}
 	
 	export class LocalPort {

@@ -392,3 +392,30 @@ tr.row-loop td:first-child b { color: #b91c1c; }
 #dvTable td:nth-child(2), #dvTable td:nth-child(3), #dvTable td:nth-child(6), #dvTable td:nth-child(7) { white-space: normal; word-break: break-word; min-width: 110px; }
 #dvTable td:nth-child(7) { max-width: 340px; }
 #mtuTable td:last-child { white-space: normal; min-width: 200px; }
+
+/* ---------------- 多网卡 / 多网段总览（v1.5） ---------------- */
+.nic-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; }
+.nic-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: #fbfdff; min-width: 0; }
+.nic-card.def { border-color: #bfdbfe; background: linear-gradient(180deg, #f5f9ff 0%, #fbfdff 60%); }
+.nic-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.nic-name { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.nic-desc { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nic-rows { display: grid; gap: 4px; margin-bottom: 10px; }
+.nic-kv { display: flex; gap: 8px; font-size: 12.5px; align-items: baseline; }
+.nic-kv .k { flex: 0 0 78px; color: var(--muted); }
+.nic-kv .v { flex: 1; min-width: 0; word-break: break-all; }
+.nic-subnets { border-top: 1px dashed var(--border); padding-top: 8px; display: grid; gap: 8px; }
+.nic-sub { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.nic-sub-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nic-sub-cidr { font-weight: 700; font-size: 13px; }
+.nic-sub-stats { flex: 1 1 100%; order: 10; font-size: 12.5px; color: var(--muted); margin-right: 0; }
+.nic-sub-stats b { color: var(--text); }
+.nic-hosts { margin-top: 8px; max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.nic-hosts.hidden { display: none; }
+.nic-hosts table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.nic-hosts th { text-align: left; padding: 5px 8px; background: #f1f5f9; color: #475569; font-weight: 600; white-space: nowrap; }
+.nic-hosts td { padding: 4px 8px; border-top: 1px solid var(--border); white-space: nowrap; }
+.nic-empty { color: var(--muted); font-size: 12.5px; padding: 10px; }
+.nic-other { margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 10px; }
+.nic-other-title { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.nic-other-item { display: inline-flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; margin: 0 8px 8px 0; font-size: 12.5px; }
