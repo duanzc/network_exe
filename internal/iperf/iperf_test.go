@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -21,8 +22,8 @@ func freePort(t *testing.T) int {
 
 func TestThroughputUpDownBidi(t *testing.T) {
 	port := freePort(t)
-	var srvEvents int
-	srv, err := StartServer(port, func(ev string, data any) { srvEvents++ })
+	var srvEvents atomic.Int32
+	srv, err := StartServer(port, func(ev string, data any) { srvEvents.Add(1) })
 	if err != nil {
 		t.Fatalf("start server: %v", err)
 	}
@@ -71,8 +72,43 @@ func TestThroughputUpDownBidi(t *testing.T) {
 		}
 		time.Sleep(150 * time.Millisecond) // 让服务端会话收尾
 	}
-	if srvEvents == 0 {
+	if srvEvents.Load() == 0 {
 		t.Errorf("server emitted no iperf:srv events")
+	}
+}
+
+func TestServerSnapshotShowsActiveSession(t *testing.T) {
+	port := freePort(t)
+	srv, err := StartServer(port, func(ev string, data any) {})
+	if err != nil {
+		t.Fatalf("start server: %v", err)
+	}
+	defer srv.Stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		RunClient(context.Background(), ClientRequest{TaskID: "t-snap", Host: "127.0.0.1", Port: port, Dir: "bidi", Streams: 2, DurationSec: 3, TimeoutMs: 2000}, func(ev string, data any) {})
+	}()
+	deadline := time.Now().Add(2500 * time.Millisecond)
+	var snap ServerSnapshot
+	for time.Now().Before(deadline) {
+		snap = srv.Snapshot()
+		if snap.ActiveClient != "" && snap.ActiveConns > 0 {
+			break
+		}
+		time.Sleep(80 * time.Millisecond)
+	}
+	if snap.ActiveClient == "" || snap.ActiveConns == 0 {
+		t.Errorf("snapshot during session: want active client / conns, got %+v", snap)
+	}
+	if snap.ActiveDir != "bidi" {
+		t.Errorf("snapshot activeDir = %q, want bidi", snap.ActiveDir)
+	}
+	<-done
+	time.Sleep(200 * time.Millisecond)
+	after := srv.Snapshot()
+	if after.ActiveClient != "" || after.ActiveConns != 0 {
+		t.Errorf("snapshot after session should be idle, got %+v", after)
 	}
 }
 

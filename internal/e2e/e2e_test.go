@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -90,12 +91,15 @@ func TestPortScan(t *testing.T) {
 	ports := probe.ParsePorts("80,443,135,445,9999,502")
 	t.Logf("parsed ports: %v", ports)
 	var results []probe.PortResult
+	var resMu sync.Mutex // port:result 由多个探测协程并发回调，需加锁再追加
 	var summary probe.PortScanSummary
 	probe.RunPortScan(context.Background(), probe.PortScanRequest{TaskID: "p1", Hosts: []string{"192.168.1.1"}, Ports: ports, Concurrency: 30, TimeoutMs: 800}, func(ev string, data any) {
 		switch ev {
 		case "port:result":
 			r := data.(probe.PortResult)
+			resMu.Lock()
 			results = append(results, r)
+			resMu.Unlock()
 			t.Logf("  %s:%d [%s] %-10s %.1fms %s", r.Host, r.Port, r.Service, r.Status, r.RTTms, r.Message)
 		case "port:done":
 			summary = data.(probe.PortScanSummary)

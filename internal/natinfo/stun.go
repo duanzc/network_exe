@@ -120,45 +120,6 @@ func parseStunResponse(buf []byte, txID [12]byte) (ip string, port int, err erro
 	return "", 0, fmt.Errorf("no mapped address attribute")
 }
 
-func stunQuery(server string, changeFlags uint32, timeout time.Duration) (mappedIP string, mappedPort int, localIP string, localPort int, respFrom *net.UDPAddr, rtt time.Duration, err error) {
-	srv, err := net.ResolveUDPAddr("udp4", server)
-	if err != nil {
-		return "", 0, "", 0, nil, 0, err
-	}
-	localIP, _ = probeLocalOutbound(srv)
-	conn, err := net.ListenUDP("udp4", nil)
-	if err != nil {
-		return "", 0, "", 0, nil, 0, err
-	}
-	defer conn.Close()
-	if la, ok := conn.LocalAddr().(*net.UDPAddr); ok {
-		localPort = la.Port
-	}
-	txID := stunTxID()
-	req := buildStunBinding(txID, changeFlags)
-	start := time.Now()
-	if _, err = conn.WriteToUDP(req, srv); err != nil {
-		return "", 0, localIP, localPort, nil, 0, err
-	}
-	deadline := time.Now().Add(timeout)
-	buf := make([]byte, 1500)
-	for {
-		_ = conn.SetReadDeadline(deadline)
-		n, from, rerr := conn.ReadFromUDP(buf)
-		if rerr != nil {
-			return "", 0, localIP, localPort, nil, 0, rerr
-		}
-		ip, port, perr := parseStunResponse(buf[:n], txID)
-		if perr != nil {
-			if time.Now().After(deadline) {
-				return "", 0, localIP, localPort, nil, 0, perr
-			}
-			continue
-		}
-		return ip, port, localIP, localPort, from, time.Since(start), nil
-	}
-}
-
 func isPrivateIPv4(s string) bool {
 	ip := net.ParseIP(s).To4()
 	if ip == nil {
@@ -181,7 +142,37 @@ func isPrivateIPv4(s string) bool {
 	return false
 }
 
+// stunSingle sends one Binding request (optionally with CHANGE-REQUEST flags)
+// over the shared socket and waits for the matching response.
+func stunSingle(conn *net.UDPConn, srv *net.UDPAddr, flags uint32, timeout time.Duration) (respFrom *net.UDPAddr, err error) {
+	tx := stunTxID()
+	deadline := time.Now().Add(timeout)
+	_ = conn.SetDeadline(deadline)
+	if _, err := conn.WriteToUDP(buildStunBinding(tx, flags), srv); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, 1500)
+	for {
+		n, from, rerr := conn.ReadFromUDP(buf)
+		if rerr != nil {
+			return nil, rerr
+		}
+		if _, _, perr := parseStunResponse(buf[:n], tx); perr == nil {
+			return from, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("no matching response")
+		}
+	}
+}
+
 // runStun probes the STUN server list and classifies NAT behaviour.
+//
+// All four servers are queried in parallel over the SAME local UDP socket:
+// keeping the local port identical is what makes cross-server mapping
+// comparison meaningful (a different external port per server would otherwise
+// look like endpoint-dependent mapping and misclassify ordinary cone NATs as
+// symmetric).
 func runStun() StunSummary {
 	sum := StunSummary{Servers: []StunServerResult{}, PublicIPs: []string{}, NatType: "unknown", NatLabel: "未知"}
 	type mapped struct {
@@ -190,35 +181,104 @@ func runStun() StunSummary {
 	}
 	seen := map[string]bool{}
 	var mappedList []mapped
-	timeout := 1500 * time.Millisecond
-	for i, server := range stunServers {
-		if i >= 4 {
+
+	n := len(stunServers)
+	if n > 4 {
+		n = 4
+	}
+	results := make([]StunServerResult, n)
+	conn, err := net.ListenUDP("udp4", nil)
+	if err != nil {
+		sum.Note = "无法创建本地 UDP 套接字：" + err.Error()
+		return sum
+	}
+	defer conn.Close()
+	localPort := 0
+	if la, ok := conn.LocalAddr().(*net.UDPAddr); ok && la != nil {
+		localPort = la.Port
+	}
+	type pendingProbe struct {
+		idx    int
+		tx     [12]byte
+		sentAt time.Time
+	}
+	var pending []pendingProbe
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	// 1) 向所有服务器同时发出 Binding 请求（同一本地端口）
+	for i := 0; i < n; i++ {
+		server := stunServers[i]
+		results[i].Server = server
+		results[i].LocalPort = localPort
+		srv, rerr := net.ResolveUDPAddr("udp4", server)
+		if rerr != nil {
+			results[i].Error = stunErrText(rerr)
+			continue
+		}
+		if lip, _ := probeLocalOutbound(srv); lip != "" {
+			results[i].LocalIP = lip
+		}
+		tx := stunTxID()
+		_ = conn.SetDeadline(deadline)
+		if _, werr := conn.WriteToUDP(buildStunBinding(tx, 0), srv); werr != nil {
+			results[i].Error = stunErrText(werr)
+			continue
+		}
+		pending = append(pending, pendingProbe{idx: i, tx: tx, sentAt: time.Now()})
+	}
+	// 2) 单循环收包，按 transaction id 分发（并行请求、乱序应答都能对上）
+	buf := make([]byte, 1500)
+	for len(pending) > 0 {
+		_ = conn.SetReadDeadline(deadline)
+		nn, from, rerr := conn.ReadFromUDP(buf)
+		if rerr != nil {
 			break
 		}
-		ip, port, lip, lport, from, rtt, err := stunQuery(server, 0, timeout)
-		r := StunServerResult{Server: server, LocalIP: lip, LocalPort: lport}
-		if err != nil {
-			r.Error = stunErrText(err)
+		if nn < 20 {
+			continue
+		}
+		var tx [12]byte
+		copy(tx[:], buf[8:20])
+		for pi := 0; pi < len(pending); pi++ {
+			if pending[pi].tx != tx {
+				continue
+			}
+			ip, port, perr := parseStunResponse(buf[:nn], tx)
+			if perr != nil {
+				continue
+			}
+			r := &results[pending[pi].idx]
+			r.OK, r.MappedIP, r.MappedPort = true, ip, port
+			r.RTTms = float64(time.Since(pending[pi].sentAt).Microseconds()) / 1000
+			if from != nil {
+				r.RespFrom = from.String()
+			}
+			pending = append(pending[:pi], pending[pi+1:]...)
+			break
+		}
+	}
+	for i := range results {
+		if !results[i].OK && results[i].Error == "" {
+			results[i].Error = "超时"
+		}
+	}
+
+	for _, r := range results {
+		if !r.OK {
 			sum.Servers = append(sum.Servers, r)
 			continue
 		}
-		r.OK, r.MappedIP, r.MappedPort = true, ip, port
-		r.RTTms = float64(rtt.Microseconds()) / 1000
-		if from != nil {
-			r.RespFrom = from.String()
-		}
 		sum.Servers = append(sum.Servers, r)
-		key := ip + ":" + strconv.Itoa(port)
+		key := r.MappedIP + ":" + strconv.Itoa(r.MappedPort)
 		if !seen[key] {
 			seen[key] = true
-			mappedList = append(mappedList, mapped{ip, port})
+			mappedList = append(mappedList, mapped{ip: r.MappedIP, port: r.MappedPort})
 		}
-		if !seen["ip:"+ip] {
-			seen["ip:"+ip] = true
-			sum.PublicIPs = append(sum.PublicIPs, ip)
+		if !seen["ip:"+r.MappedIP] {
+			seen["ip:"+r.MappedIP] = true
+			sum.PublicIPs = append(sum.PublicIPs, r.MappedIP)
 		}
 		if sum.MappedIP == "" {
-			sum.MappedIP, sum.MappedPort, sum.LocalIP, sum.LocalPort = ip, port, lip, lport
+			sum.MappedIP, sum.MappedPort, sum.LocalIP, sum.LocalPort = r.MappedIP, r.MappedPort, r.LocalIP, r.LocalPort
 		}
 	}
 	if sum.MappedIP == "" {
@@ -234,33 +294,39 @@ func runStun() StunSummary {
 	// 多服务器映射不一致 → 对称 NAT（端点相关映射）
 	if len(mappedList) >= 2 {
 		sum.NatType, sum.NatLabel = "symmetric", "对称 NAT（Symmetric）"
-		sum.Note = fmt.Sprintf("不同 STUN 服务器看到的映射地址不同（%d 个不同映射），P2P 直连 / 端口打洞困难", len(mappedList))
+		sum.Note = fmt.Sprintf("同一本地端口向不同 STUN 服务器探测，映射结果不一致（%d 个不同映射），为端点相关映射，P2P 直连 / 端口打洞困难", len(mappedList))
 		return sum
 	}
-	// RFC 3489 切换测试
-	primary := sum.Servers[0].Server
+	// RFC 3489 切换测试（使用同一本地端口，确保映射不变）
+	var primarySrv *net.UDPAddr
+	primary := ""
 	for _, s := range sum.Servers {
 		if s.OK {
 			primary = s.Server
 			break
 		}
 	}
-	switchTimeout := 1300 * time.Millisecond
-	_, _, _, _, fromIP, _, errIP := stunQuery(primary, 0x06, switchTimeout) // 切换 IP 与端口
-	changeIP := errIP == nil && fromIP != nil
-	sum.ChangeIP = &changeIP
-	if changeIP {
-		sum.NatType, sum.NatLabel = "full_cone", "全锥形 NAT（Full Cone）"
-		sum.Note = "映射地址固定，且任意外部主机均可主动发包到达映射端口"
-		return sum
+	if primary != "" {
+		primarySrv, _ = net.ResolveUDPAddr("udp4", primary)
 	}
-	_, _, _, _, _, _, errPort := stunQuery(primary, 0x02, switchTimeout) // 仅切换端口
-	changePort := errPort == nil
-	sum.ChangePort = &changePort
-	if changePort {
-		sum.NatType, sum.NatLabel = "restricted", "地址受限锥形 NAT（Address Restricted）"
-		sum.Note = "映射地址固定，仅已通信过的外部 IP 可入站（端口不限）"
-		return sum
+	if primarySrv != nil {
+		switchTimeout := 1300 * time.Millisecond
+		fromIP, errIP := stunSingle(conn, primarySrv, 0x06, switchTimeout) // 切换 IP 与端口
+		changeIP := errIP == nil && fromIP != nil
+		sum.ChangeIP = &changeIP
+		if changeIP {
+			sum.NatType, sum.NatLabel = "full_cone", "全锥形 NAT（Full Cone）"
+			sum.Note = "同一本地端口经多服务器验证映射一致，且切换来源 IP+端口后仍收到应答：外部任意主机均可入站"
+			return sum
+		}
+		_, errPort := stunSingle(conn, primarySrv, 0x02, switchTimeout) // 仅切换端口
+		changePort := errPort == nil
+		sum.ChangePort = &changePort
+		if changePort {
+			sum.NatType, sum.NatLabel = "restricted", "地址受限锥形 NAT（Address Restricted）"
+			sum.Note = "映射地址固定，仅已通信过的外部 IP 可入站（端口不限）"
+			return sum
+		}
 	}
 	okCount := 0
 	for _, s := range sum.Servers {
@@ -270,7 +336,7 @@ func runStun() StunSummary {
 	}
 	if okCount >= 2 {
 		sum.NatType, sum.NatLabel = "port_restricted", "端口受限锥形 NAT（Port Restricted）"
-		sum.Note = "多台 STUN 服务器看到的映射一致，但切换来源测试均未收到应答（可能为端口受限锥形 NAT，或服务器不支持 RFC3489 切换请求）"
+		sum.Note = "多台 STUN 服务器（同一本地端口）看到的映射一致，但切换来源测试均未收到应答（可能为端口受限锥形 NAT，或服务器不支持 RFC3489 切换请求）"
 		return sum
 	}
 	sum.NatType, sum.NatLabel = "cone", "锥形 NAT（受限型）"

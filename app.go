@@ -29,7 +29,7 @@ import (
 )
 
 // AppVersion is the application version.
-const AppVersion = "1.6.0"
+const AppVersion = "1.6.1"
 
 // App is the Wails binding struct exposed to the frontend as window.go.main.App.
 type App struct {
@@ -449,8 +449,8 @@ func (a *App) StartNatCheck() error {
 	}
 	go func() {
 		defer a.endTask("nat-check")
-		res := natinfo.Run(ctx, func(stage, text string) {
-			a.emit("nat:progress", map[string]string{"stage": stage, "text": text})
+		res := natinfo.Run(ctx, func(p natinfo.Progress) {
+			a.emit("nat:progress", map[string]string{"stage": p.Stage, "state": p.State, "text": p.Text})
 		})
 		a.emit("nat:done", res)
 	}()

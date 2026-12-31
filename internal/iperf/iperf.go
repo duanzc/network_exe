@@ -121,6 +121,10 @@ type Server struct {
 	active   bool
 	activeAt time.Time
 
+	// 当前会话信息（受 mu 保护），用于服务端面板实时显示
+	activeClient string
+	activeDir    string
+
 	sessRx      atomic.Int64 // 当前会话服务器接收
 	sessTx      atomic.Int64 // 当前会话服务器发送
 	sessRxBytes atomic.Int64
@@ -132,8 +136,10 @@ type Server struct {
 	lastSess atomic.Value
 	since    string
 
-	deltaRx atomic.Int64
+	deltaRx atomic.Int64 // 最近 1 秒增量（tickLoop 用 Swap 取出）
 	deltaTx atomic.Int64
+	rateRx  atomic.Int64 // 最近 1 秒速率（字节/秒），供快照读取
+	rateTx  atomic.Int64
 	stopCh  chan struct{}
 	wg      sync.WaitGroup
 }
@@ -165,6 +171,10 @@ func (s *Server) Stop() {
 		return
 	}
 	s.closed = true
+	s.rateRx.Store(0)
+	s.rateTx.Store(0)
+	s.activeClient = ""
+	s.activeDir = ""
 	close(s.stopCh)
 	s.mu.Unlock()
 	_ = s.ln.Close()
@@ -173,19 +183,30 @@ func (s *Server) Stop() {
 
 // Snapshot returns the current server state.
 func (s *Server) Snapshot() ServerSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapshotLocked()
+}
+
+// snapshotLocked fills a snapshot from the server fields; caller must hold s.mu.
+func (s *Server) snapshotLocked() ServerSnapshot {
 	last, _ := s.lastSess.Load().(string)
+	rx := s.rateRx.Load()
+	tx := s.rateTx.Load()
 	return ServerSnapshot{
-		Running: true, Port: s.port, ActiveConns: int(s.activeN.Load()), LastSession: last, Since: s.since,
+		Running: !s.closed, Port: s.port, ActiveConns: int(s.activeN.Load()),
+		ActiveDir: s.activeDir, ActiveClient: s.activeClient,
+		UpMbps: float64(rx) * 8 / 1e6, DownMbps: float64(tx) * 8 / 1e6,
 		TotalRx: s.totalRx.Load(), TotalTx: s.totalTx.Load(),
+		LastSession: last, Since: s.since,
 	}
 }
 
 func (s *Server) emitSnapshot(stopped bool) {
 	s.mu.Lock()
-	closed := s.closed
+	snap := s.snapshotLocked()
 	s.mu.Unlock()
-	snap := s.Snapshot()
-	if stopped || closed {
+	if stopped {
 		snap.Running = false
 	}
 	if s.emit != nil {
@@ -201,24 +222,16 @@ func (s *Server) tickLoop() {
 		case <-s.stopCh:
 			return
 		case <-t.C:
-			drx := s.deltaRx.Swap(0)
-			dtx := s.deltaTx.Swap(0)
-			snap := s.Snapshot()
+			s.rateRx.Store(s.deltaRx.Swap(0))
+			s.rateTx.Store(s.deltaTx.Swap(0))
 			s.mu.Lock()
-			snap.ActiveDir = s.activeDirLocked()
+			snap := s.snapshotLocked()
 			s.mu.Unlock()
-			snap.UpMbps = float64(drx) * 8 / 1e6
-			snap.DownMbps = float64(dtx) * 8 / 1e6
 			if s.emit != nil {
 				s.emit("iperf:srv", snap)
 			}
 		}
 	}
-}
-
-func (s *Server) activeDirLocked() string {
-	// 简单根据当前会话是否在收发推断展示用方向（由会话 goroutine 设置）
-	return ""
 }
 
 func (s *Server) acceptLoop() {
@@ -296,12 +309,20 @@ func (s *Server) handleConn(c net.Conn) {
 	s.sessRx.Store(0)
 	s.sessTx.Store(0)
 	s.activeN.Store(0)
+	s.activeClient = c.RemoteAddr().String()
+	s.activeDir = req.Dir
+	s.rateRx.Store(0)
+	s.rateTx.Store(0)
 	ch := s.dataCh
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		s.active = false
 		s.activeN.Store(0)
+		s.activeClient = ""
+		s.activeDir = ""
+		s.rateRx.Store(0)
+		s.rateTx.Store(0)
 		s.mu.Unlock()
 		_ = c.Close()
 	}()
@@ -444,8 +465,8 @@ func RunClient(ctx context.Context, req ClientRequest, emit func(string, any)) {
 	if req.DurationSec < 1 {
 		req.DurationSec = 10
 	}
-	if req.DurationSec > 60 {
-		req.DurationSec = 60
+	if req.DurationSec > 120 {
+		req.DurationSec = 120
 	}
 	if req.Dir != "down" && req.Dir != "bidi" {
 		req.Dir = "up"

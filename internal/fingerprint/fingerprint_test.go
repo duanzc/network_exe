@@ -137,6 +137,54 @@ func TestProbeBannersAndProtocols(t *testing.T) {
 	}
 }
 
+func TestRunHostPortSelectsOnlyGivenPort(t *testing.T) {
+	mk := func() *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Server", "nginx")
+			_, _ = w.Write([]byte(`<title>ok</title>`))
+		}))
+	}
+	s1, s2 := mk(), mk()
+	defer s1.Close()
+	defer s2.Close()
+	p1 := s1.Listener.Addr().(*net.TCPAddr).Port
+	p2 := s2.Listener.Addr().(*net.TCPAddr).Port
+
+	var sum Summary
+	Run(t.Context(), Request{
+		TaskID: "hp", Hosts: []string{"127.0.0.1:" + strconv.Itoa(p1), "127.0.0.1:" + strconv.Itoa(p2)},
+		Ports: []int{1}, TimeoutMs: 800, Concurrency: 4,
+	}, func(ev string, data any) {
+		if ev == "fp:done" {
+			sum = data.(Summary)
+		}
+	})
+	if sum.Total != 2 || sum.Open != 2 {
+		t.Fatalf("host:port should probe exactly the two given ports: total=%d open=%d results=%+v", sum.Total, sum.Open, sum.Results)
+	}
+	got := map[int]bool{}
+	for _, r := range sum.Results {
+		got[r.Port] = true
+	}
+	if !got[p1] || !got[p2] || len(got) != 2 {
+		t.Errorf("probed ports = %v, want only %d and %d (template port 1 must be ignored)", got, p1, p2)
+	}
+
+	// 普通主机与 host:port 混写：普通主机用模板端口，host:port 追加指定端口
+	var sum2 Summary
+	Run(t.Context(), Request{
+		TaskID: "mix", Hosts: []string{"127.0.0.1:" + strconv.Itoa(p1), "127.0.0.1"},
+		Ports: []int{p2}, TimeoutMs: 800, Concurrency: 4,
+	}, func(ev string, data any) {
+		if ev == "fp:done" {
+			sum2 = data.(Summary)
+		}
+	})
+	if sum2.Total != 2 || sum2.Open != 2 {
+		t.Fatalf("mixed host / host:port: total=%d open=%d results=%+v", sum2.Total, sum2.Open, sum2.Results)
+	}
+}
+
 func TestRunAgainstLocalHTTP(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/onvif/device_service" {

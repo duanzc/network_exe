@@ -38,7 +38,7 @@
     fingerprint: { taskId: null, running: false, results: [], summary: null, hosts: [], ports: [], startedAt: 0 },
     iperf: { taskId: null, running: false, ticks: [], summary: null, dir: 'bidi', host: '', port: 5201, srv: null, startedAt: 0 },
     patrol: { items: [], records: [], running: false, dataFile: '', loaded: false },
-    nat: { running: false, result: null },
+    nat: { running: false, result: null, stepStates: {} },
   };
 
   /* ============================ 通用 UI ============================ */
@@ -2398,33 +2398,42 @@
   /* ============================ 4. 公网出口与 NAT 检测 ============================ */
   const NAT_STEPS = [
     { key: 'local', text: '读取本机出口网卡、网关与系统代理设置' },
-    { key: 'public', text: '查询公网出口 IP（ipip.net → ip.sb → ipinfo.io → ipify → 3322）' },
-    { key: 'stun', text: 'STUN 多服务器探测 NAT 类型（含地址切换测试）' },
+    { key: 'public', text: '查询公网出口 IP（ipip.net → ip.sb → ipinfo.io → ipify → 3322，与 STUN / UPnP 并行）' },
+    { key: 'stun', text: 'STUN 4 台服务器同时探测 NAT 类型（同一本地端口 + 地址切换测试）' },
     { key: 'upnp', text: 'SSDP / UPnP 读取网关 WAN 地址与端口映射' },
     { key: 'diag', text: '汇总诊断结论与排查建议' },
   ];
   function natRenderSteps(activeKey) {
-    const idx = NAT_STEPS.findIndex((s) => s.key === activeKey);
+    const ss = state.nat.stepStates || {};
     const allDone = activeKey === '__done__';
     $('#natSteps').innerHTML = NAT_STEPS.map((s, i) => {
       let cls = '';
-      if (allDone || (idx >= 0 && i < idx)) cls = 'done';
-      else if (i === idx) cls = 'active';
+      if (allDone) cls = 'done';
+      else if (ss[s.key] === 'done') cls = 'done';
+      else if (ss[s.key] === 'active') cls = 'active';
       const tag = cls === 'active' ? '<span class="tag info">进行中</span>' : (cls === 'done' ? '<span class="tag ok">完成</span>' : '');
       return `<div class="step ${cls}"><span class="dot"></span><span>${i + 1}. ${esc(s.text)}</span>${tag}</div>`;
     }).join('');
   }
+  function natApplyProgress(p) {
+    const ss = state.nat.stepStates || (state.nat.stepStates = {});
+    if (!p || !p.stage) return;
+    if (p.state === 'done') ss[p.stage] = 'done';
+    else if (p.state === 'start') ss[p.stage] = 'active';
+    natRenderSteps('');
+  }
   async function natStart() {
     if (state.nat.running) return;
     state.nat.running = true;
+    state.nat.stepStates = {};
     $('#natRun').disabled = true;
     $('#natExport').disabled = true;
     $('#natSummary').innerHTML = '';
     $('#natConclusion').className = 'alert info';
-    $('#natConclusion').textContent = '检测中，约需 5~12 秒（含 STUN 与 UPnP 超时等待）…';
+    $('#natConclusion').textContent = '检测中：公网 IP / STUN / UPnP 三路并行探测，通常 2~6 秒完成（受网络或超时影响最长约 10 秒）…';
     $('#natFindings').innerHTML = '';
     $('#natSugg').innerHTML = '<li class="muted">检测完成后给出建议。</li>';
-    natRenderSteps('local');
+    natRenderSteps('');
     try { await App().StartNatCheck(); } catch (e) { state.nat.running = false; $('#natRun').disabled = false; toast(e.message || String(e)); }
   }
   function natRender(res) {
@@ -2573,7 +2582,7 @@
 
     rt.EventsOn('nat:progress', (p) => {
       if (!state.nat.running) return;
-      natRenderSteps(p.stage);
+      natApplyProgress(p);
     });
     rt.EventsOn('nat:done', (res) => {
       state.nat.running = false;

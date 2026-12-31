@@ -55,7 +55,7 @@ func TestLiveRunNatCheck(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	var stages []string
-	r := Run(ctx, func(stage, text string) { stages = append(stages, stage) })
+	r := Run(ctx, func(p Progress) { stages = append(stages, p.Stage+":"+p.State) })
 	t.Logf("elapsed=%dms stages=%v", r.ElapsedMs, stages)
 	t.Logf("local: ip=%s iface=%s type=%s tun=%v(%v) proxy=%v(%s) env=%s", r.Local.PrimaryIP, r.Local.PrimaryIface, r.Local.PrimaryType, r.Local.TunDetected, r.Local.TunNames, r.Local.ProxyEnabled, r.Local.ProxyServer, r.Local.EnvProxy)
 	t.Logf("public: %+v", r.Public)

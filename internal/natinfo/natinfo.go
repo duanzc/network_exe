@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,36 +45,64 @@ func levelRank(l string) int {
 	return 0
 }
 
-// Run executes the four stages in order and returns the diagnostic result.
-// emit (optional) receives progress text for each stage.
-func Run(ctx context.Context, emit func(stage, text string)) Result {
+// Progress is one stage update emitted during a NAT check.
+type Progress struct {
+	Stage string `json:"stage"` // local | public | stun | upnp | diag
+	State string `json:"state"` // start | done
+	Text  string `json:"text,omitempty"`
+}
+
+// Run executes the check: local info first, then public IP / STUN / UPnP in
+// parallel (they are independent, so the total time is the slowest of the
+// three instead of the sum), and finally the diagnostic verdict.
+// emit (optional) receives stage progress updates; it is always called from a
+// single goroutine at a time.
+func Run(ctx context.Context, emit func(Progress)) Result {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	start := time.Now()
 	res := Result{Time: start.Format("2006-01-02 15:04:05"), UPnP: UPnPResult{Mappings: []PortMapping{}}}
-	step := func(stage, text string) {
-		if emit != nil {
-			emit(stage, text)
+	var emitMu sync.Mutex
+	step := func(stage, state, text string) {
+		if emit == nil {
+			return
 		}
+		emitMu.Lock()
+		defer emitMu.Unlock()
+		emit(Progress{Stage: stage, State: state, Text: text})
 	}
-	step("local", "读取本机出口网卡、网关与系统代理设置…")
+
+	step("local", "start", "读取本机出口网卡、网关与系统代理设置…")
 	res.Local = collectLocalNet()
-	if res.Local.TunDetected || res.Local.ProxyEnabled || res.Local.EnvProxy != "" || res.Local.AutoConfigURL != "" {
-		step("local", "检测到代理 / TUN 虚拟网卡，正在查询公网出口（结果可能来自代理出口）…")
-	}
+	step("local", "done", "")
 
-	step("public", "查询公网出口 IP（多来源回退：ipip.net → ip.sb → ipinfo.io → ipify → 3322）…")
-	res.Public = lookupPublicIP(ctx)
+	// 公网 IP、STUN、UPnP 互不依赖：三路并行
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		step("public", "start", "查询公网出口 IP（多来源回退：ipip.net → ip.sb → ipinfo.io → ipify → 3322）…")
+		res.Public = lookupPublicIP(ctx)
+		step("public", "done", "")
+	}()
+	go func() {
+		defer wg.Done()
+		step("stun", "start", "STUN 探测 NAT 类型（4 台服务器并行 + 地址切换测试）…")
+		res.Stun = runStun()
+		step("stun", "done", "")
+	}()
+	go func() {
+		defer wg.Done()
+		step("upnp", "start", "SSDP / UPnP 探测网关 WAN 地址与端口映射…")
+		res.UPnP = runUPnP(ctx)
+		step("upnp", "done", "")
+	}()
+	wg.Wait()
 
-	step("stun", "STUN 探测 NAT 类型（4 台服务器 + 地址切换测试，约 5~10 秒）…")
-	res.Stun = runStun()
-
-	step("upnp", "SSDP / UPnP 探测网关 WAN 地址与端口映射…")
-	res.UPnP = runUPnP(ctx)
-
-	step("diag", "生成诊断结论…")
+	step("diag", "start", "生成诊断结论…")
 	diagnose(&res)
+	step("diag", "done", "")
 	res.ElapsedMs = time.Since(start).Milliseconds()
 	return res
 }

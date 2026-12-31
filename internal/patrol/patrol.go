@@ -504,19 +504,30 @@ func checkItem(it Item) Record {
 		rec.PingOK = true
 		rec.RTTms = float64(int(sum/float64(recv)*10+0.5)) / 10
 	}
+	// 多个端口并行探测：多端口设备的总耗时从端口数 × 超时降为 1 × 超时
+	rec.Ports = make([]PortResult, len(it.Ports))
+	var pwg sync.WaitGroup
+	for i, p := range it.Ports {
+		pwg.Add(1)
+		go func(i, p int) {
+			defer pwg.Done()
+			pr := PortResult{Port: p}
+			c, err := net.DialTimeout("tcp", net.JoinHostPort(ip.String(), strconv.Itoa(p)), 1200*time.Millisecond)
+			if err == nil {
+				pr.Open = true
+				_ = c.Close()
+			}
+			rec.Ports[i] = pr
+		}(i, p)
+	}
+	pwg.Wait()
 	var failPorts []string
 	allOpen := true
-	for _, p := range it.Ports {
-		pr := PortResult{Port: p}
-		c, err := net.DialTimeout("tcp", net.JoinHostPort(ip.String(), strconv.Itoa(p)), 1200*time.Millisecond)
-		if err == nil {
-			pr.Open = true
-			_ = c.Close()
-		} else {
+	for _, pr := range rec.Ports {
+		if !pr.Open {
 			allOpen = false
-			failPorts = append(failPorts, strconv.Itoa(p))
+			failPorts = append(failPorts, strconv.Itoa(pr.Port))
 		}
-		rec.Ports = append(rec.Ports, pr)
 	}
 	if len(it.Ports) > 0 {
 		rec.OK = allOpen

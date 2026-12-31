@@ -315,54 +315,96 @@ func Run(ctx context.Context, req Request, emit func(string, any)) {
 		ip   string
 		port int
 	}
-	var jobs []job
-	seenHost := map[string]bool{}
+	// 先按主机归并端口：普通主机探测全部模板端口；"host:port" 只探测指定的那个端口
+	var hostOrder []string
+	hostPorts := map[string][]int{}
 	seenPort := map[int]bool{}
-	for _, h := range req.Hosts {
-		h = strings.TrimSpace(h)
+	addPort := func(h string, p int) {
+		if p <= 0 || p > 65535 {
+			return
+		}
+		for _, x := range hostPorts[h] {
+			if x == p {
+				return
+			}
+		}
+		hostPorts[h] = append(hostPorts[h], p)
+		if !seenPort[p] {
+			seenPort[p] = true
+			sum.Ports = append(sum.Ports, p)
+		}
+	}
+	touch := func(h string) {
+		if _, ok := hostPorts[h]; !ok {
+			hostPorts[h] = []int{}
+			hostOrder = append(hostOrder, h)
+		}
+	}
+	for _, raw := range req.Hosts {
+		h := strings.TrimSpace(raw)
 		if h == "" {
 			continue
 		}
-		ports := req.Ports
-		// 支持 "host:port" 写法
 		if host, ps, err := net.SplitHostPort(h); err == nil {
 			if pn, e2 := strconv.Atoi(ps); e2 == nil && pn > 0 && pn < 65536 {
-				h = host
-				ports = append(append([]int{}, req.Ports...), pn)
-			}
-		}
-		if seenHost[h] {
-			continue
-		}
-		seenHost[h] = true
-		sum.Hosts = append(sum.Hosts, h)
-		ips, err := resolveIPv4(h)
-		if err != nil || len(ips) == 0 {
-			r := Result{TaskID: req.TaskID, Host: h, Error: "域名解析失败"}
-			sum.Results = append(sum.Results, r)
-			sum.Total += len(ports)
-			continue
-		}
-		ip := ips[0].String()
-		for _, p := range ports {
-			if p <= 0 || p > 65535 {
+				touch(host)
+				addPort(host, pn)
 				continue
 			}
-			jobs = append(jobs, job{host: h, ip: ip, port: p})
-			if !seenPort[p] {
-				seenPort[p] = true
-				sum.Ports = append(sum.Ports, p)
-			}
+		}
+		touch(h)
+		for _, p := range req.Ports {
+			addPort(h, p)
 		}
 	}
 	sort.Ints(sum.Ports)
+	sum.Hosts = hostOrder
+	sum.HostCount = len(hostOrder)
+
+	// 域名解析并行进行，避免多个域名串行等待 DNS
+	type resolved struct {
+		ip  string
+		err bool
+	}
+	res := make([]resolved, len(hostOrder))
+	var rwg sync.WaitGroup
+	for i, h := range hostOrder {
+		rwg.Add(1)
+		go func(i int, h string) {
+			defer rwg.Done()
+			ips, err := resolveIPv4(h)
+			if err != nil || len(ips) == 0 {
+				res[i] = resolved{err: true}
+				return
+			}
+			res[i] = resolved{ip: ips[0].String()}
+		}(i, h)
+	}
+	rwg.Wait()
+
+	var jobs []job
+	var failed []Result
+	for i, h := range hostOrder {
+		ports := append([]int(nil), hostPorts[h]...)
+		sort.Ints(ports)
+		if res[i].err {
+			failed = append(failed, Result{TaskID: req.TaskID, Host: h, Error: "域名解析失败"})
+			continue
+		}
+		for _, p := range ports {
+			jobs = append(jobs, job{host: h, ip: res[i].ip, port: p})
+		}
+	}
 	sum.Total = len(jobs)
-	sum.HostCount = len(sum.Hosts)
 	if len(jobs) == 0 {
+		sum.Results = failed
 		sum.Error = "没有可探测的目标（请填写主机与端口）"
 		sum.DurationMs = float64(time.Since(start).Milliseconds())
 		emit("fp:done", sum)
 		return
+	}
+	if len(failed) > 0 {
+		sum.Results = append(sum.Results, failed...)
 	}
 
 	var mu sync.Mutex
