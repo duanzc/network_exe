@@ -1,0 +1,18 @@
+# 构建产物（wails build 生成）
+build/bin/
+*.exe
+*.dll
+*.syso
+
+# 便携模式 / 本地数据
+portable.flag
+data/
+*.log
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp

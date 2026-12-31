@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "NetProbe",
+  "outputfilename": "NetProbe",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "",
+  "author": {
+    "name": "NetProbe"
+  },
+  "info": {
+    "companyName": "NetProbe",
+    "productName": "NetProbe 网络测试工具箱",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright © 2026 NetProbe",
+    "comments": "Windows 一体化网络测试工具箱"
+  }
+}

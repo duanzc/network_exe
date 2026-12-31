@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NetProbe 网络测试工具箱</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">NP</div>
+      <div class="brand-text">
+        <div class="name">NetProbe</div>
+        <div class="sub">网络测试工具箱</div>
+      </div>
+    </div>
+    <nav id="nav">
+      <div class="nav-item active" data-page="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg>
+        <span>概览体检</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="ping">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M7.5 13a5 5 0 0 1 9 0M4.5 15a9 9 0 0 1 15 0"/><circle cx="12" cy="17" r="1" fill="currentColor"/></svg>
+        <span>连通测试</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="sweep">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span>网段扫描</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="discover">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.5"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4M3.5 3.5a12 12 0 0 0 0 17M20.5 3.5a12 12 0 0 1 0 17"/></svg>
+        <span>设备发现</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="port">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V7zM12 16v5"/></svg>
+        <span>端口测试</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="trace">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M7 19h5a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h8"/></svg>
+        <span>路由追踪</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="loop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+        <span>环路检测</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="mtu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18"/><path d="M7 8l-4 4 4 4M17 8l4 4-4 4"/><path d="M12 4v4M12 16v4"/></svg>
+        <span>MTU 探测</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="subnet">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/></svg>
+        <span>子网计算器</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="dns">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        <span>DNS 诊断</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="http">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        <span>网站 / TLS</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="ports">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+        <span>本机端口</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="speed">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-6"/><circle cx="12" cy="16" r="1.5" fill="currentColor"/></svg>
+        <span>宽带测速</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>测试记录</span><i class="dot"></i>
+      </div>
+      <div class="nav-item" data-page="about">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg>
+        <span>关于</span><i class="dot"></i>
+      </div>
+    </nav>
+    <div class="sidebar-foot">
+      <span class="admin-badge" id="adminBadge">权限检测中</span>
+      <span id="verText">v1.0.0</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="page-title" id="pageTitle">概览体检</div>
+      <div class="quick-target">
+        <input id="globalTarget" type="text" placeholder="输入 IP / 域名 / host:port / URL，带到对应工具">
+        <button id="globalGo" class="btn primary sm">前往</button>
+      </div>
+    </header>
+
+    <div class="content">
+
+      <!-- ============ 概览体检 ============ -->
+      <section class="page active" id="page-dashboard">
+        <div class="hero-row">
+          <div class="card stat-card">
+            <div class="label">主机名</div>
+            <div class="value" id="dashHost">—</div>
+            <div class="sub" id="dashIface">—</div>
+          </div>
+          <div class="card stat-card">
+            <div class="label">本机 IPv4 地址</div>
+            <div class="value" id="dashIp">—</div>
+            <div class="sub" id="dashCidr">—</div>
+          </div>
+          <div class="card stat-card">
+            <div class="label">默认网关</div>
+            <div class="value" id="dashGw">—</div>
+            <div class="sub" id="dashGwSub">—</div>
+          </div>
+          <div class="card stat-card">
+            <div class="label">DNS 服务器</div>
+            <div class="value small" id="dashDns">—</div>
+            <div class="sub" id="dashDnsSub">—</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>一键网络体检</h3>
+              <div class="hint">按链路顺序检测：网卡 → 网关 → DNS 配置 → 域名解析 → 外网 → 目标端口（可选），自动定位问题环节</div>
+            </div>
+            <div class="flex" style="flex-wrap:wrap">
+              <input id="ckTarget" type="text" placeholder="可选：目标 host 或 host:port，如 192.168.1.10:502" style="width:270px">
+              <button class="btn primary" id="ckRun">开始体检</button>
+              <button class="btn ghost" id="ckExport" disabled>导出报告</button>
+            </div>
+          </div>
+          <div id="ckSteps" class="steps"></div>
+          <div id="ckResult" class="conclusion hidden"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>网络适配器</h3>
+            <div class="flex">
+              <button class="btn ghost sm" id="sysRefresh">刷新</button>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:320px">
+            <table class="tbl" id="adapterTable">
+              <thead><tr><th>名称</th><th>状态</th><th>IPv4 地址</th><th>掩码</th><th>网关</th><th>MAC</th><th>说明</th></tr></thead>
+              <tbody><tr><td colspan="7" class="empty">正在读取本机网络信息…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 连通测试 ============ -->
+      <section class="page" id="page-ping">
+        <div class="card">
+          <div class="toolbar">
+            <input id="pingTarget" class="grow" type="text" placeholder="目标 IP 或域名，例如 223.5.5.5 / www.baidu.com / 192.168.1.1:80">
+            <div class="seg" id="pingMode">
+              <button data-v="icmp" class="on">ICMP Ping</button>
+              <button data-v="tcp">TCP Ping</button>
+            </div>
+            <label id="pingPortWrap" class="hidden">端口 <input id="pingPort" type="number" value="80" min="1" max="65535" style="width:78px"></label>
+          </div>
+          <div class="toolbar">
+            <label>次数 <input id="pingCount" type="number" value="10" min="1" max="1000" style="width:70px"></label>
+            <label>间隔(ms) <input id="pingInterval" type="number" value="1000" min="100" max="60000" style="width:80px"></label>
+            <label>超时(ms) <input id="pingTimeout" type="number" value="1000" min="100" max="10000" style="width:80px"></label>
+            <label>包大小 <input id="pingSize" type="number" value="32" min="1" max="65000" style="width:70px"></label>
+            <label title="0 表示系统默认 TTL">TTL <input id="pingTtl" type="number" value="0" min="0" max="255" style="width:64px"></label>
+            <label class="chk"><input type="checkbox" id="pingContinuous"> 持续探测</label>
+            <button class="btn primary" id="pingStart">开始</button>
+            <button class="btn ghost" id="pingStop" disabled>停止</button>
+            <button class="btn ghost" id="pingExport" disabled>导出报告</button>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="card">
+            <div class="card-head">
+              <h3>延迟曲线</h3>
+              <span class="hint" id="pingResolved"></span>
+            </div>
+            <canvas id="pingChart" class="chart" data-h="210"></canvas>
+            <div class="stats" id="pingStats"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>探测明细</h3><span class="hint" id="pingCountHint"></span></div>
+            <div class="table-wrap" style="max-height:300px">
+              <table class="tbl" id="pingTable">
+                <thead><tr><th>#</th><th>时间</th><th>目标</th><th>延迟</th><th>状态</th></tr></thead>
+                <tbody><tr><td colspan="5" class="empty">尚未开始测试</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 网段扫描 ============ -->
+      <section class="page" id="page-sweep">
+        <div class="card">
+          <div class="toolbar" style="align-items:flex-start">
+            <label style="flex:1;align-items:flex-start">目标网段（每行一个或用逗号分隔；支持 CIDR 与范围，多网卡 / 多网段服务器可一次填多个）
+              <textarea id="swSubnet" rows="2" style="width:100%;min-height:54px;font-family:Consolas,'Microsoft YaHei',monospace" placeholder="192.168.1.0/24&#10;192.168.2.0/24 或 10.0.0.1-254"></textarea>
+            </label>
+            <button class="btn ghost sm" id="swAuto" title="把本机所有网卡的网段填入输入框">填入全部本机网段</button>
+          </div>
+          <div class="toolbar" id="swLocalRow">
+            <span class="small muted">本机网段：</span>
+            <div class="sw-dd" id="swLocalDD">
+              <button type="button" class="sw-dd-btn" id="swLocalBtn" aria-haspopup="listbox" aria-expanded="false">
+                <span id="swLocalBtnText">选择本机网段（多选）</span><span class="sw-dd-arrow">▾</span>
+              </button>
+              <div class="sw-dd-panel hidden" id="swLocalPanel">
+                <div class="sw-dd-head">
+                  <span>本机网段（可多选）</span>
+                  <span class="sw-dd-acts"><button type="button" class="sw-link" id="swLocalAll">全选</button><button type="button" class="sw-link" id="swLocalClear">清空</button></span>
+                </div>
+                <div class="sw-dd-list" id="swLocalList"><div class="sw-dd-empty">未检测到本机可用网段</div></div>
+                <div class="sw-dd-foot">勾选即写入上方“目标网段”输入框，取消勾选即从输入框移除；写入后仍可继续手动追加或编辑任意网段（CIDR / 范围）。</div>
+              </div>
+            </div>
+            <span class="small muted" id="swLocalHint">也可以直接在输入框中手动填写任意网段</span>
+          </div>
+          <div class="toolbar">
+            <label>并发 <input id="swConc" type="number" value="128" min="8" max="512" style="width:74px"></label>
+            <label>超时(ms) <input id="swTimeout" type="number" value="600" min="100" max="5000" style="width:78px"></label>
+            <label class="chk"><input type="checkbox" id="swArp" checked> ARP 探测（同网段，更准）</label>
+            <label class="chk"><input type="checkbox" id="swHostname"> 反向解析主机名</label>
+            <label class="chk" style="color:#b45309"><input type="checkbox" id="swConsent"> 我确认仅扫描本人拥有或已获授权的网络</label>
+            <button class="btn primary" id="swStart" disabled>开始扫描</button>
+            <button class="btn ghost" id="swStop" disabled>停止</button>
+            <button class="btn ghost" id="swExport" disabled>导出报告</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <div class="progress"><div id="swBar"></div></div>
+            <span class="small muted" id="swProgText">就绪</span>
+          </div>
+          <div class="ip-status">
+            <span class="st-item">状态: <b id="swStatState">就绪</b></span>
+            <span class="sep">|</span><span class="st-item">总计: <b id="swStatTotal">0</b></span>
+            <span class="sep">|</span><span class="st-item">已扫: <b id="swStatDone">0</b></span>
+            <span class="sep">|</span><span class="st-item">在线: <b id="swStatOnline" class="c-ok">0</b></span>
+            <span class="sep">|</span><span class="st-item">离线: <b id="swStatOffline" class="c-bad">0</b></span>
+            <span class="sep">|</span><span class="st-item">在线率: <b id="swStatRate">0%</b></span>
+            <span class="sep">|</span><span class="st-item">冲突/异常: <b id="swStatConflict" class="c-bad">0</b></span>
+            <span class="ip-legend right">
+              <i class="lg pending"></i>待扫描
+              <i class="lg online"></i>在线
+              <i class="lg offline"></i>离线
+              <i class="lg conflict"></i>冲突/异常
+              <i class="lg sel"></i>选中
+            </span>
+          </div>
+          <div class="ip-grid-box">
+            <div class="ip-grid-title"><span class="ip-grid-ico"></span>IP 地址状态网格 <span id="swGridTitle" class="muted"></span></div>
+            <div class="ip-groups" id="swGrid">
+              <div class="ip-grid-empty">输入网段后点击“开始扫描”，将一次性并发探测网段内全部 IP，并按地址网格实时显示每个 IP 的在线（绿）/ 离线（红）状态；多个网段按网段分块显示、各自统计；点击任意格子可查看该 IP 的详细探测结果。</div>
+            </div>
+          </div>
+          <div class="ip-detail" id="swDetail">点击网格中任意格子，可查看该 IP 的详细探测结果（所属网段、延迟、发现方式、MAC、厂商、主机名）。</div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>在线主机明细</h3>
+            <div class="chips right" id="swSummary"></div>
+          </div>
+          <div class="table-wrap tall">
+            <table class="tbl" id="swTable">
+              <thead><tr><th>网段</th><th>IP 地址</th><th>延迟</th><th>MAC 地址</th><th>厂商</th><th>主机名</th><th>发现方式</th><th>备注 / 冲突</th></tr></thead>
+              <tbody><tr><td colspan="8" class="empty">输入网段后开始扫描，将一次性并发探测网段内全部 IP（ICMP + ARP）</td></tr></tbody>
+            </table>
+          </div>
+          <div id="swConflicts"></div>
+          <div class="hint mt8">说明：同网段主机同时进行 ARP 探测，即使目标防火墙禁用 Ping 也能发现并获取 MAC；跨网段主机仅通过 ICMP 探测。扫描结束后自动执行 <b>IP 冲突 / ARP 异常检测</b>：对在线主机二次 ARP 比对 MAC 是否变化、检查系统 ARP 表同一 IP 是否存在多条不同 MAC 记录，疑似冲突的地址在网格与明细中以橙色标出。多网段合计最多 65536 个地址；单个网段超过 8192 个地址（如 /16）时该网段网格自动隐藏以保持流畅，仅显示在线主机明细。</div>
+        </div>
+      </section>
+
+      <!-- ============ 端口测试 ============ -->
+      <section class="page" id="page-port">
+        <div class="card">
+          <div class="toolbar">
+            <label>目标主机（每行一个，可填 IP 或域名）
+              <textarea id="ptHosts" rows="1" style="width:240px;min-height:34px">192.168.1.1</textarea>
+            </label>
+            <label style="flex:1;min-width:260px">端口（逗号分隔，支持范围）
+              <input id="ptPorts" class="grow" type="text" value="80,443" placeholder="80,443,8000-8010">
+            </label>
+          </div>
+          <div class="toolbar">
+            <span class="small muted">端口模板：</span>
+            <button class="btn ghost sm pt-preset" data-ports="80,443,8080,8443">Web</button>
+            <button class="btn ghost sm pt-preset" data-ports="22,23,3389,5900">远程管理</button>
+            <button class="btn ghost sm pt-preset" data-ports="1433,1521,3306,5432,6379,27017">数据库</button>
+            <button class="btn ghost sm pt-preset" data-ports="502,102,4840,554,1883,9100,80">工业 / 安防</button>
+            <button class="btn ghost sm pt-preset" data-ports="21,22,25,53,80,110,135,139,143,443,445,993,995,1433,3306,3389,5432,6379,8080">常用端口</button>
+          </div>
+          <div class="toolbar">
+            <label>并发 <input id="ptConc" type="number" value="100" min="1" max="512" style="width:74px"></label>
+            <label>超时(ms) <input id="ptTimeout" type="number" value="1500" min="100" max="10000" style="width:80px"></label>
+            <button class="btn primary" id="ptStart">开始测试</button>
+            <button class="btn ghost" id="ptStop" disabled>停止</button>
+            <button class="btn ghost" id="ptExport" disabled>导出报告</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="chips" id="ptSummary"></div>
+          </div>
+          <div class="table-wrap tall">
+            <table class="tbl" id="ptTable">
+              <thead><tr><th>主机</th><th>IP</th><th>端口</th><th>服务</th><th>状态</th><th>耗时</th></tr></thead>
+              <tbody><tr><td colspan="6" class="empty">尚未开始测试。点击"开始测试"检查端口连通性（开放 / 关闭被拒绝 / 超时被过滤）</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 路由追踪 ============ -->
+      <section class="page" id="page-trace">
+        <div class="card">
+          <div class="toolbar">
+            <input id="trTarget" class="grow" type="text" placeholder="目标 IP 或域名，例如 223.5.5.5">
+            <label>最大跳数 <input id="trHops" type="number" value="30" min="1" max="64" style="width:70px"></label>
+            <label>超时(ms) <input id="trTimeout" type="number" value="1500" min="100" max="10000" style="width:80px"></label>
+            <button class="btn primary" id="trStart">开始追踪</button>
+            <button class="btn ghost" id="trStop" disabled>停止</button>
+            <button class="btn ghost" id="trExport" disabled>导出报告</button>
+          </div>
+          <div class="hint">使用 Windows 系统 tracert 引擎（无需管理员权限），每跳探测 3 次；若路径中同一路由器 IP 再次出现，自动判定为<b>三层路由环路</b>并提前终止</div>
+        </div>
+        <div id="trLoopAlert"></div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="chips" id="trSummary"></div>
+          </div>
+          <div class="table-wrap tall">
+            <table class="tbl" id="trTable">
+              <thead><tr><th>跃点</th><th>IP 地址</th><th>探测 1</th><th>探测 2</th><th>探测 3</th><th>平均延迟</th><th>丢包率</th><th>备注</th></tr></thead>
+              <tbody><tr><td colspan="8" class="empty">尚未开始追踪</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 环路检测 ============ -->
+      <section class="page" id="page-loop">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>环路 / 广播风暴监测</h3><div class="hint">连续读取本机网卡的广播·组播（非单播）收包计数并换算速率，间接判定二层环路或广播风暴迹象 —— 免安装驱动、免管理员权限</div></div>
+          </div>
+          <div class="loop-layout">
+            <div class="loop-adapters">
+              <div class="loop-adapters-head"><span>监测网卡</span><span class="muted small">默认勾选全部已启用网卡，可只保留要观察的网卡</span></div>
+              <div id="loopAdapters" class="loop-adapter-list"><div class="empty small">正在读取网卡…</div></div>
+            </div>
+            <div class="loop-params">
+              <label>采样时长（秒）<input id="loopDur" type="number" value="15" min="5" max="120" style="width:110px"></label>
+              <label>采样间隔（ms）<input id="loopInt" type="number" value="1000" min="250" max="5000" style="width:110px"></label>
+              <label>告警阈值（非单播 pps）<input id="loopWarn" type="number" value="200" min="10" style="width:110px"></label>
+              <label>严重阈值（非单播 pps）<input id="loopBad" type="number" value="1000" min="20" style="width:110px"></label>
+              <label>占比告警（%）<input id="loopPct" type="number" value="30" min="1" max="100" style="width:110px"></label>
+              <div class="toolbar loop-actions">
+                <button class="btn primary" id="loopStart">开始监测</button>
+                <button class="btn ghost" id="loopStop" disabled>停止</button>
+                <button class="btn ghost" id="loopExport" disabled>导出报告</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="progress"><div id="loopBar"></div></div>
+            <span class="small muted" id="loopProgText">未开始</span>
+            <div class="chips" id="loopVerdict"></div>
+          </div>
+          <div class="table-wrap tall">
+            <table class="tbl" id="loopTable">
+              <thead><tr><th>网卡</th><th>当前非单播 pps</th><th>平均非单播</th><th>峰值非单播</th><th>平均单播</th><th>非单播占比</th><th>丢包 / 错包 pps</th><th>区间判定</th><th>说明</th></tr></thead>
+              <tbody><tr><td colspan="9" class="empty">尚未开始监测</td></tr></tbody>
+            </table>
+          </div>
+          <div id="loopConclusion"></div>
+        </div>
+        <div class="card">
+          <h3>判定原理与局限</h3>
+          <ul class="ul">
+            <li><b>监测什么</b>：持续读取网卡的 64 位收包计数器（单播 / 非单播即广播+组播 / 丢包 / 错包 / 字节数），按采样间隔取增量换算为 每秒包数（pps）、占比和 Mbps。这些数字与任务管理器、<span class="mono">Get-NetAdapterStatistics</span> 同源。</li>
+            <li><b>怎么判</b>：非单播 pps 持续 ≥ 严重阈值 → <b>严重</b>；≥ 告警阈值，或非单播 ≥ 20 pps 且占比 ≥ 占比阈值 → <b>告警</b>；需要连续 2 个采样点命中才计为异常，避免一次瞬时组播被误报。</li>
+            <li><b>典型环路表现</b>：网线或光纤错接成环、下联交换机无 STP/环路检测时，广播帧在环内反复叠加，非单播 pps 会冲到数百至数万并持续上涨，同时本机上行/下行带宽被占满、丢包上升。</li>
+            <li><b>局限</b>：本功能只看本机网卡能看到的广播域，属于<b>间接迹象判定</b>，不能定位环路发生在哪两个端口、也看不到交换机内部计数。定位请配合：交换机侧查看 <span class="mono">display interface</span> / 广播占比、MAC 漂移日志、STP/loopback-detect 配置，并逐级断开下联复测；跨三层设备的 TTL 环路用「路由追踪」页的自动环路识别。</li>
+            <li><b>其它原因</b>：大量 ARP 扫描（如网段扫描进行中）、DHCP 风暴、视频组播源、Windows 发现协议等也会抬高非单播 pps —— 请结合当时是否有扫描任务、组播业务一起判断。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ============ 设备发现 ============ -->
+      <section class="page" id="page-discover">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>局域网设备发现（被动监听 + 轻量主动询问）</h3>
+              <div class="hint">监听 mDNS / SSDP(UPnP) / WS-Discovery(ONVIF) / LLMNR 四种局域网发现协议，识别路由器、打印机、NAS、智能电视/投屏、ONVIF 摄像机、Windows 主机等；勾选主动询问时额外发送标准查询（含 NBNS/NetBIOS 广播查询，可拿到 Windows 主机名与共享角色）。只收发标准发现报文，不做端口扫描、无需管理员权限</div></div>
+          </div>
+          <div class="loop-layout">
+            <div class="loop-adapters">
+              <div class="loop-adapters-head"><span>监听网卡</span><span class="muted small">默认勾选全部已启用且有 IPv4 的网卡</span></div>
+              <div id="dvAdapters" class="loop-adapter-list"><div class="empty small">正在读取网卡…</div></div>
+            </div>
+            <div class="loop-params">
+              <label>监听时长（秒）<input id="dvDur" type="number" value="8" min="3" max="30" style="width:110px"></label>
+              <label class="chk"><input type="checkbox" id="dvActive" checked> 同时发送标准发现查询（SSDP M-SEARCH / mDNS PTR / WS-Discovery Probe / NBNS 广播）</label>
+              <div class="toolbar loop-actions">
+                <button class="btn primary" id="dvStart">开始发现</button>
+                <button class="btn ghost" id="dvStop" disabled>停止</button>
+                <button class="btn ghost" id="dvExport" disabled>导出报告</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="progress"><div id="dvBar"></div></div>
+            <span class="small muted" id="dvProgText">未开始</span>
+          </div>
+          <div class="chips mb8" id="dvSummary"></div>
+          <div class="table-wrap tall">
+            <table class="tbl" id="dvTable">
+              <thead><tr><th>IP 地址</th><th>名称</th><th>型号 / 厂商</th><th>MAC / 网卡厂商</th><th>来源协议</th><th>服务 / 设备类型</th><th>详情</th></tr></thead>
+              <tbody><tr><td colspan="7" class="empty">点击“开始发现”，在监听时长内自动收集局域网设备的 mDNS / SSDP / WS-Discovery / LLMNR 报文与应答</td></tr></tbody>
+            </table>
+          </div>
+          <div id="dvNotes"></div>
+          <div class="hint mt8">说明：① 全程<b>只监听发现协议的组播 / 广播 / 单播应答</b>，不进行端口扫描；勾选主动询问时仅发送标准发现报文：M-SEARCH(SSDP)、PTR 查询(mDNS)、Probe(WS-Discovery)，以及向各网段广播地址发送的 NBSTAT 查询（NetBIOS 节点状态，用于获取 Windows 主机名，和 Windows 资源管理器“网络”邻居发现同一原理）。② 设备可能因防火墙、AP 隔离、未开启对应协议或只应答单播而不被发现，监听时长越长结果越全；同一 IP 的多种协议信息会自动合并。③ 同网段设备在结束时通过 ARP 补充 MAC 与网卡厂商。④ 监听到的设备未必全部在线（可能是刚下线的缓存应答），可结合「网段扫描」确认。</div>
+        </div>
+      </section>
+
+      <!-- ============ MTU 探测 ============ -->
+      <section class="page" id="page-mtu">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>路径 MTU 探测（ICMP + DF 二分）</h3>
+              <div class="hint">发送“禁止分片(DF)”的 ICMP 回显包，从 576 字节起二分逼近路径最大可通包长，定位 VPN / PPPoE / 隧道封装导致的大包不通、网页能开但传文件卡死等问题</div></div>
+          </div>
+          <div class="toolbar">
+            <input id="mtuTarget" class="grow" type="text" placeholder="目标 IP 或域名，例如 223.5.5.5；留空则探测本机默认网关">
+            <label>最大 MTU <input id="mtuMax" type="number" value="1500" min="576" max="9000" style="width:86px"></label>
+            <label>超时(ms) <input id="mtuTimeout" type="number" value="1200" min="300" max="5000" style="width:86px"></label>
+            <label class="chk"><input type="checkbox" id="mtuGw" checked> 同时探测本机网关作对照</label>
+          </div>
+          <div class="toolbar">
+            <button class="btn primary" id="mtuStart">开始探测</button>
+            <button class="btn ghost" id="mtuStop" disabled>停止</button>
+            <button class="btn ghost" id="mtuExport" disabled>导出报告</button>
+            <span class="small muted">ICMP 负载(字节) = 测试 MTU − 28（IPv4 头 20 + ICMP 头 8）</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="toolbar"><div class="chips" id="mtuSummary"></div></div>
+          <div class="stats" id="mtuStats"></div>
+          <div id="mtuConclusion" class="mt12"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>逐次探测过程</h3><div class="chips right" id="mtuPhase"></div></div>
+          <div class="table-wrap tall">
+            <table class="tbl" id="mtuTable">
+              <thead><tr><th>阶段</th><th>序号</th><th>测试 MTU</th><th>ICMP 负载(字节)</th><th>结果</th><th>RTT(ms)</th><th>说明</th></tr></thead>
+              <tbody><tr><td colspan="7" class="empty">尚未开始探测</td></tr></tbody>
+            </table>
+          </div>
+          <div class="hint mt8">说明：路径 MTU ≥ 1500 判定正常；1280~1499 字节多为 PPPoE / VPN / 隧道封装开销，建议按结论调整接口 MTU 或做 TCP MSS 钳制（MSS = MTU − 40）；小于 1280 或目标完全不回应 ICMP 时判定为异常。部分服务器或防火墙屏蔽 ICMP，可能只能得到“无法判定”。</div>
+        </div>
+      </section>
+
+      <!-- ============ 子网计算器 ============ -->
+      <section class="page" id="page-subnet">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>IPv4 子网计算器</h3>
+              <div class="hint">输入 CIDR、IP + 掩码或地址范围，即时计算网络地址、广播地址、可用主机范围、掩码 / 反掩码、二进制等（纯本地计算，不联网、不发包）</div></div>
+          </div>
+          <div class="toolbar">
+            <input id="snInput" class="grow" type="text" placeholder="例如 192.168.1.35/23、192.168.1.35 255.255.254.0、10.0.0.1-254、172.16.8.0/255.255.240.0" value="192.168.1.35/23">
+            <button class="btn primary" id="snCalc">计算</button>
+            <button class="btn ghost" id="snToSweep" title="把该网段写入网段扫描输入框并跳转">带入网段扫描</button>
+          </div>
+          <div id="snError" class="alert mt8 hidden"></div>
+          <div class="chips mt8" id="snChips"></div>
+          <div class="kv-grid mt12" id="snResult"></div>
+          <div class="toolbar mt12">
+            <span class="small muted">地址归属查询：</span>
+            <input id="snCheckIp" type="text" placeholder="输入 IP，例如 192.168.0.200" style="width:220px">
+            <button class="btn ghost sm" id="snCheckBtn">检查</button>
+            <span id="snCheckResult" class="small"></span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>常用前缀速查</h3><span class="hint">点击任意一行按 10.10.10.1 填入上方输入框</span></div>
+          <div class="table-wrap">
+            <table class="tbl sn-table" id="snPrefixTable">
+              <thead><tr><th>前缀</th><th>掩码</th><th>反掩码</th><th>可用主机数</th><th>示例网段</th></tr></thead>
+              <tbody><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ DNS 诊断 ============ -->
+      <section class="page" id="page-dns">
+        <div class="card">
+          <div class="toolbar">
+            <input id="dnsName" class="grow" type="text" placeholder="域名或 IP，例如 www.baidu.com">
+            <label>类型
+              <select id="dnsType">
+                <option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option>
+                <option>TXT</option><option>NS</option><option>PTR</option><option>SRV</option>
+              </select>
+            </label>
+            <button class="btn primary" id="dnsRun">查询</button>
+            <button class="btn ghost" id="dnsExport" disabled>导出报告</button>
+          </div>
+          <div class="toolbar">
+            <span class="small muted">DNS 服务器：</span>
+            <label class="chk"><input type="checkbox" class="dns-srv" value="system" checked> 系统 DNS</label>
+            <label class="chk"><input type="checkbox" class="dns-srv" value="223.5.5.5" checked> 223.5.5.5（阿里）</label>
+            <label class="chk"><input type="checkbox" class="dns-srv" value="119.29.29.29" checked> 119.29.29.29（腾讯）</label>
+            <label class="chk"><input type="checkbox" class="dns-srv" value="114.114.114.114"> 114.114.114.114</label>
+            <label class="chk"><input type="checkbox" class="dns-srv" value="8.8.8.8"> 8.8.8.8（Google）</label>
+            <label class="chk"><input type="checkbox" class="dns-srv" value="1.1.1.1"> 1.1.1.1（Cloudflare）</label>
+            <label>自定义 <input id="dnsCustom" type="text" placeholder="多个用逗号分隔" style="width:170px"></label>
+          </div>
+        </div>
+        <div id="dnsResults" class="dns-grid"></div>
+      </section>
+
+      <!-- ============ 网站 / TLS ============ -->
+      <section class="page" id="page-http">
+        <div class="card">
+          <div class="toolbar">
+            <input id="httpUrl" class="grow" type="text" placeholder="URL，例如 https://www.baidu.com 或 192.168.1.1:8080">
+            <label>方法
+              <select id="httpMethod"><option>GET</option><option>HEAD</option></select>
+            </label>
+            <label>超时(ms) <input id="httpTimeout" type="number" value="10000" min="500" max="60000" style="width:84px"></label>
+            <label class="chk"><input type="checkbox" id="httpFollow" checked> 跟随重定向</label>
+            <button class="btn primary" id="httpRun">开始检测</button>
+            <button class="btn ghost" id="httpExport" disabled>导出报告</button>
+          </div>
+          <div class="toolbar">
+            <label style="flex:1">自定义请求头（每行一个，格式 <span class="mono">Key: Value</span>，可留空）
+              <input id="httpHeaders" class="grow" type="text" placeholder="Authorization: Bearer xxx; X-Test: 1" style="width:100%">
+            </label>
+          </div>
+        </div>
+        <div id="httpResults"></div>
+      </section>
+
+      <!-- ============ 本机端口 ============ -->
+      <section class="page" id="page-ports">
+        <div class="card">
+          <div class="toolbar">
+            <input id="portsSearch" class="grow" type="text" placeholder="搜索端口号 / 进程名 / 地址，例如 502 或 chrome">
+            <label class="chk"><input type="checkbox" id="portsListenOnly" checked> 仅显示监听端口</label>
+            <label>协议
+              <select id="portsProto"><option value="">全部</option><option>TCP</option><option>UDP</option></select>
+            </label>
+            <button class="btn ghost" id="portsRefresh">刷新</button>
+          </div>
+          <div class="chips mb8" id="portsSummary"></div>
+          <div class="table-wrap tall">
+            <table class="tbl" id="portsTable">
+              <thead><tr><th>协议</th><th>本地地址</th><th>状态</th><th>PID</th><th>进程</th><th>远端地址</th></tr></thead>
+              <tbody><tr><td colspan="6" class="empty">正在读取…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 宽带测速 ============ -->
+      <section class="page" id="page-speed">
+        <div class="card">
+          <div class="toolbar">
+            <input id="spUrl" class="grow" type="text" placeholder="测速地址（HTTP/HTTPS），建议使用自建测速文件或内网服务">
+            <button class="btn ghost sm" id="spPresetDown">填入公网下载地址</button>
+            <button class="btn ghost sm" id="spPresetUp">填入公网上传地址</button>
+          </div>
+          <div class="toolbar">
+            <label>方向
+              <select id="spDir"><option value="down">下载</option><option value="up">上传</option></select>
+            </label>
+            <label>并发流 <input id="spStreams" type="number" value="4" min="1" max="16" style="width:64px"></label>
+            <label>时长(秒) <input id="spDuration" type="number" value="10" min="3" max="120" style="width:70px"></label>
+            <button class="btn primary" id="spStart">开始测速</button>
+            <button class="btn ghost" id="spStop" disabled>停止</button>
+            <button class="btn ghost" id="spExport" disabled>导出报告</button>
+          </div>
+          <div class="hint">通过多线程 HTTP 流测量吞吐；下载同时向目标进行 ICMP 延迟探测，用于评估缓冲膨胀（满载延迟上升）。公共节点可能限速或不可达，结果仅供参考。</div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="card-head"><h3>实时速率</h3><span class="hint" id="spPhase"></span></div>
+            <canvas id="spChart" class="chart" data-h="220"></canvas>
+            <div class="flex mt12" style="align-items:baseline">
+              <div class="big-number" id="spNow">0<small>Mbps</small></div>
+              <div class="muted small right" id="spAvgLabel">平均 0 Mbps</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>测速结果</h3></div>
+            <div class="stats" id="spStats"></div>
+            <div id="spError" class="alert mt12 hidden"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 测试记录 ============ -->
+      <section class="page" id="page-history">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>测试记录</h3><div class="hint">最近 60 条测试记录保存在本机，可回看摘要或重新导出报告</div></div>
+            <button class="btn danger sm" id="histClear">清空全部</button>
+          </div>
+          <div id="histList"></div>
+        </div>
+      </section>
+
+      <!-- ============ 关于 ============ -->
+      <section class="page" id="page-about">
+        <div class="card">
+          <h3>NetProbe 网络测试工具箱</h3>
+          <p class="muted">版本 <span id="aboutVer">—</span> · 单文件绿色版 · Windows 10/11 x64</p>
+          <div class="kv-grid mt12">
+            <div class="kv"><div class="k">数据目录</div><div class="v mono" id="aboutDataDir">—</div></div>
+            <div class="kv"><div class="k">运行权限</div><div class="v" id="aboutAdmin">—</div></div>
+            <div class="kv"><div class="k">运行环境</div><div class="v" id="aboutOS">—</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>合规与安全声明</h3>
+          <ul class="ul">
+            <li>本工具的端口扫描、网段扫描、主机发现功能<b>仅限用于你拥有或已获得明确书面授权的网络</b>。</li>
+            <li>首次执行网段扫描前需勾选授权确认；不提供任何漏洞探测、口令猜测、绕过认证的功能。</li>
+            <li>工具默认不联网、不上传任何测试数据；仅"公网 IP / 在线测速 / 外部域名解析"等由你主动发起时访问外部网络。</li>
+            <li>测试记录与报告保存在本机，由你自行管理。将 <span class="mono">portable.flag</span> 空文件放在 exe 同目录可启用便携模式（数据存到同目录 data 文件夹）。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>功能路线</h3>
+          <ul class="ul">
+            <li><b>v1.4（当前）</b>：内网排障增强第一批——① <b>网段扫描集成 ARP / IP 冲突检测</b>：扫描结束后对在线主机二次 ARP 比对 MAC 变化、检查系统 ARP 表同一 IP 的多条 MAC 记录及不一致，网格橙色标记并在明细与报告新增“冲突 / 异常”列；② <b>设备发现</b>：被动监听 mDNS / SSDP(UPnP) / WS-Discovery(ONVIF) / LLMNR，可选主动发送标准查询（M-SEARCH、mDNS PTR、WS-Discovery Probe 及 NBNS/NetBIOS 广播查询获取 Windows 主机名），自动合并同 IP 设备并补全名称 / 型号 / MAC / 网卡厂商；③ <b>MTU 探测</b>：ICMP + DF 二分逼近路径 MTU，同时探测网关对照，给出封装开销与 MSS 钳制建议；④ <b>子网计算器</b>：CIDR / IP 掩码 / 地址范围即时计算，支持地址归属查询与一键带入网段扫描。</li>
+            <li><b>v1.3</b>：新增<b>环路检测</b>——① <b>广播/组播风暴监测</b>：连续采样本机网卡 64 位收包计数器，按非单播 pps、非单播占比、丢包/错包判定 ok/warn/bad 并给出排查建议（免驱动）；② <b>路由追踪环路识别</b>：tracert 路径中同一路由器 IP 再次出现即标注环路区间、提前终止并写入报告。</li>
+            <li><b>v1.2</b>：网段扫描支持<b>多网段一次填、一次扫</b>——新增<b>本机网段下拉多选</b>（列出本机全部已启用网卡网段，可连续勾选、全选/清空，勾选即写入输入框、取消即移除），输入框同时支持手动填写/追加任意网段（多行或逗号分隔，可混合 CIDR 与范围）与“填入全部本机网段”；IP 地址状态网格改为<b>按网段分块</b>，每块组头独立显示 状态 / 总计 / 已扫 / 在线 / 离线 / 在线率，全局状态条与进度条同步汇总；点击格子详情、在线主机明细、导出报告与测试记录均标注所属网段，报告新增“各网段统计”。</li>
+            <li><b>v1.1</b>：网段扫描界面重构为经典局域网扫描器的<b>IP 地址状态网格</b>（顶部状态条 + 逐格实时上色 + 点击查看详情）。</li>
+            <li><b>v1.0</b>：一键体检、本机信息、Ping / TCP Ping、网段批量 Ping（ICMP/ARP 双探测 + OUI 厂商识别）、端口测试、路由追踪、DNS 多服务器对比、HTTP/TLS 检测、本机端口占用、宽带测速（含缓冲膨胀）、报告导出、测试记录。</li>
+            <li><b>后续版本</b>：Wi-Fi 信道 / 信号分析、iperf3 内网吞吐对测、Modbus / RTSP / ONVIF 协议指纹探测、关键设备定时巡检、公网出口 NAT 类型检测、CLI 命令行模式、批量巡检报告与两次扫描 diff、抓包导出 pcap。</li>
+          </ul>
+        </div>
+      </section>
+
+    </div>
+  </main>
+  <div id="toast" class="toast"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
